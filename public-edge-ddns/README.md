@@ -6,15 +6,15 @@ Current layout:
 application hostname --CNAME--> ddns_edge.cormierconsulting.io --A--> current WAN IPv4
 ```
 
-The CronJob creates or updates only the A record for `ddns_edge.cormierconsulting.io`.
-Application DNS is provisioned as direct CNAMEs pointing to that name. The nine
-current public edge aliases, including Cutaway, were verified on both authoritative
-nameservers on November 28, 2026.
+The CronJob tracks the WAN IP on `ddns_edge.cormierconsulting.io` and creates
+direct CNAMEs to it for configured hostnames with no DNS record. It preserves
+existing application records. The nine current public edge aliases, including
+Cutaway, were verified on both authoritative nameservers on November 28, 2026.
 
 `public-edge/public-edge-ddns` is a Kubernetes CronJob that reconciles the public
-IPv4 address every five minutes. Manage the gateway hostname list through the
-Public Web Access Helm app in Rancher. For each new gateway hostname, provision
-its CNAME to `ddns_edge.cormierconsulting.io` in GoDaddy.
+IPv4 address every five minutes and reads `public-hosts.json` from the
+`public-edge-config` ConfigMap. Manage the gateway hostname list through the
+Public Web Access Helm app in Rancher.
 
 GoDaddy Domains v3 uses a dedicated production Personal Access Token with
 `domains.domain:read` and `domains.dns:update`. Store it under `token` in the
@@ -26,15 +26,17 @@ DNS webhook uses its own credential.
 ## Shared edge model
 
 - `ddns_edge.cormierconsulting.io` is the only A record maintained for WAN IPv4.
-- Each application hostname uses a direct CNAME to the shared owner. The updater
-  queries only the shared owner's DNS records.
+- For each configured hostname, check public DNS. An apparently vacant hostname
+  also gets a filtered GoDaddy lookup. Create a direct CNAME only when both checks
+  find the owner free. The shared A record is verified before creating aliases.
 - Both IP services must agree on a valid public IPv4 address.
 - Discover public GoDaddy NS delegation through Google and Cloudflare DNS over
   HTTPS, then query both authoritative DNS servers directly on port 53. This
   bypasses private split DNS and recursive cache delay. The nameservers must agree.
-- Verification and dry runs make **zero GoDaddy API calls**. A WAN address
-  change takes one filtered GET for `ddns_edge` and one PUT by record ID. If the
-  shared A record is missing, the job creates it with POST.
+- Healthy DNS checks and dry runs make **zero GoDaddy API calls**. A WAN address
+  change takes one filtered GET for `ddns_edge` and one PUT by record ID. Each
+  missing configured alias takes one filtered GET and one POST. A missing shared
+  A record is also created with POST.
 - Compare authoritative DNS and GoDaddy before writing. Conflicting record types,
   inconsistent answers, or multiple A records on the shared owner stop the run.
   Record the prior A value and TTL in the state PVC, then verify any write through
@@ -107,7 +109,8 @@ in a successful Job's logs. Recursive resolvers can cache the previous DNS answe
 until their TTL expires.
 
 For future script updates, stage and preview first, then install, verify a manual
-run, and enable.
+run, and enable. The installed Job picks up hostname changes through the mounted
+ConfigMap on its next run.
 
 After GoDaddy restores quota, bypass the persisted cooldown for one explicit run:
 
@@ -131,7 +134,7 @@ node public-edge-ddns/manage.mjs suspend
 Suspend future scheduled runs and wait for any active Job before restoring DNS.
 Use `edgeRecovery` to restore the prior shared A record in GoDaddy. If it contains
 a null `previous` value, the job created that A record. Enabling scheduling resumes
-reconciliation of the shared A record to the current WAN IPv4.
+reconciliation of the shared A record and creation of missing configured CNAMEs.
 
 To retire this updater after suspending it and checking active Jobs, delete only
 its CronJob, NetworkPolicy, `public-edge-ddns-v3-script` ConfigMap, and

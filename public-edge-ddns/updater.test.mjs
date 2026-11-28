@@ -17,7 +17,7 @@ const address = (data = ip, ttl = 600) => ({ data, ttl });
 const record = (A = [], CNAME = [], conflicts = []) => ({ A, CNAME, conflicts });
 const providerA = (data, ttl) => ({ name: 'ddns_edge', type: 'A', data, ttl, recordId: 'edge-record' });
 
-function fixture(records = record([address()]), initialState = {}) {
+function fixture(records = record([address()]), initialState = {}, aliases = {}) {
   const calls = [], logs = [], queried = [];
   let saved = structuredClone(initialState);
   const stateStore = { read: async () => structuredClone(saved), write: async value => { saved = structuredClone(value); } };
@@ -32,8 +32,19 @@ function fixture(records = record([address()]), initialState = {}) {
     calls.push({ url, method, body });
     if (method === 'GET') {
       assert.equal(request.pathname, collection);
-      assert.equal(request.searchParams.get('name'), 'ddns_edge');
-      return Response.json({ items: records.A.map(({ data, ttl }) => providerA(data, ttl)), links: [] });
+      const name = request.searchParams.get('name');
+      if (name === 'ddns_edge') return Response.json({ items: records.A.map(({ data, ttl }) => providerA(data, ttl)), links: [] });
+      const existing = aliases[`${name}.${zone}`] ?? record();
+      return Response.json({ items: ['A', 'CNAME'].flatMap(type => existing[type].map(entry => ({ ...entry, name, type }))) });
+    }
+    assert.ok(options.headers['Idempotency-Key']);
+    if (body.name !== 'ddns_edge') {
+      assert.equal(method, 'POST');
+      assert.equal(request.pathname, collection);
+      assert.equal(body.type, 'CNAME');
+      assert.equal(body.data, edge + '.');
+      aliases[`${body.name}.${zone}`] = record([], [address(edge, body.ttl)]);
+      return new Response(null, { status: 201 });
     }
     assert.equal(body.name, 'ddns_edge');
     assert.equal(body.type, 'A');
@@ -45,12 +56,11 @@ function fixture(records = record([address()]), initialState = {}) {
     records.A = [address(body.data, body.ttl)];
     return new Response(null, { status: method === 'POST' ? 201 : 200 });
   };
-  return { records, calls, logs, queried, saved: () => saved, options: {
+  return { records, aliases, calls, logs, queried, saved: () => saved, options: {
     token, dryRun: false, fetcher,
     dnsReader: async host => {
       queried.push(host);
-      assert.equal(host, edge);
-      return structuredClone(records);
+      return structuredClone(host === edge ? records : aliases[host] ?? record());
     },
     stateStore, pause: async () => {}, log: message => logs.push(message), now: () => Date.UTC(2026, 10, 25),
   } };
@@ -72,13 +82,59 @@ test('an up-to-date shared A record makes zero GoDaddy requests', async () => {
 
 test('WAN changes update only the shared A record and preserve existing recovery snapshots', async () => {
   const recovery = { records: [{ host: app, previous: ['prior alias'] }] };
-  const f = fixture(record([address(oldIp, 1200)]), { recovery });
+  const f = fixture(record([address(oldIp, 1200)]), { recovery }, { [app]: record([], [address(edge)]) });
   await reconcile({ ...f.options, hosts: [app], zone: 'example.net', edgeHost: app });
   assert.deepEqual(f.calls.map(call => call.method), ['GET', 'PUT']);
-  assert.ok(f.queried.every(host => host === edge));
+  assert.equal(new URL(f.calls[0].url).searchParams.get('name'), 'ddns_edge');
   assert.deepEqual(f.calls[1].body, { name: 'ddns_edge', type: 'A', data: ip, ttl: 1200 });
   assert.deepEqual(f.saved().edgeRecovery.previous, providerA(oldIp, 1200));
   assert.deepEqual(f.saved().recovery, recovery);
+});
+
+test('creates a missing configured CNAME and preserves existing application records', async () => {
+  const existing = {
+    ['alias.' + zone]: record([], [address('proofing.' + zone)]),
+    ['address.' + zone]: record([address(oldIp)]),
+    ['text.' + zone]: record([], [], ['TXT']),
+  };
+  const f = fixture(undefined, undefined, structuredClone(existing));
+  await reconcile({ ...f.options, hosts: [...Object.keys(existing), app, app] });
+  assert.deepEqual(f.calls.map(call => call.method), ['GET', 'POST']);
+  assert.equal(new URL(f.calls[0].url).searchParams.get('name'), 'cutaway');
+  assert.deepEqual(f.calls[1].body, { name: 'cutaway', type: 'CNAME', data: edge + '.', ttl: 600 });
+  assert.deepEqual(f.aliases, { ...existing, [app]: record([], [address(edge)]) });
+});
+
+test('verifies a new shared A record before creating aliases', async () => {
+  const f = fixture(record());
+  await reconcile({ ...f.options, hosts: [app] });
+  assert.deepEqual(f.calls.map(({ method, body }) => [method, body?.type]), [
+    ['GET', undefined], ['POST', 'A'], ['GET', undefined], ['POST', 'CNAME'],
+  ]);
+  assert.deepEqual(f.queried.slice(0, 4), [edge, edge, edge, edge]);
+});
+
+test('a provider-only record prevents CNAME creation at an apparently vacant owner', async () => {
+  const f = fixture();
+  const original = f.options.fetcher;
+  f.options.fetcher = (url, options) => {
+    if (new URL(url).searchParams.get('name') === 'cutaway') {
+      assert.equal(options.method, 'GET');
+      return Response.json({ items: [{ name: 'cutaway', type: 'SRV' }] });
+    }
+    return original(url, options);
+  };
+  assert.deepEqual(await reconcile({ ...f.options, hosts: [app] }), []);
+  assert.equal(f.calls.length, 0);
+  assert.ok(f.logs.some(line => line.includes('Preserved existing GoDaddy records')));
+});
+
+test('preview plans missing aliases without an API request and rejects out-of-zone names', async () => {
+  const f = fixture();
+  const plans = await reconcile({ ...f.options, hosts: [app], dryRun: true, token: undefined });
+  assert.deepEqual(plans, [{ name: 'cutaway', type: 'CNAME', data: edge + '.', ttl: 600 }]);
+  await assert.rejects(reconcile({ ...f.options, hosts: ['outside.example', edge] }), /Invalid public edge hostname list/);
+  assert.equal(f.calls.length, 0);
 });
 
 test('creates only the shared A record when it is missing', async () => {

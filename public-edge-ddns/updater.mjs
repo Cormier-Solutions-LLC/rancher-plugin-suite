@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile, rename } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +10,7 @@ const edgeHost = `${recordName}.${zone}`;
 const recordsUrl = `https://api.godaddy.com/v3/domains/zones/${zone}/dns-records`;
 const ipServices = ['https://api.ipify.org', 'https://checkip.amazonaws.com'];
 const validTtl = ttl => Number.isInteger(ttl) && ttl >= 600 && ttl <= 86400;
+const occupied = records => records.A.length || records.CNAME.length || records.conflicts?.length;
 
 export const validPat = token => typeof token === 'string' && /^[A-Za-z0-9._~+/-]+=*$/.test(token);
 
@@ -41,9 +43,19 @@ export function publicIPv4(value) {
     (a === 203 && b === 0 && c === 113));
 }
 
-export async function reconcile({ token, dryRun = true, fetcher = fetch, log = console.log,
+function configuredHosts(hosts) {
+  const validLabel = label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
+  if (!Array.isArray(hosts) || hosts.length > 100 || hosts.some(host => typeof host !== 'string' ||
+    host.length > 253 || !host.endsWith(`.${zone}`) || !host.split('.').every(validLabel))) {
+    throw new Error('Invalid public edge hostname list');
+  }
+  return [...new Set(hosts)].sort();
+}
+
+export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fetch, log = console.log,
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)), stateStore,
   now = Date.now, forceApiRetry = false, dnsReader }) {
+  const names = configuredHosts(hosts);
   let state = stateStore ? await stateStore.read() : {};
   const save = async patch => { state = { ...state, ...patch }; if (stateStore) await stateStore.write(state); };
   let apiReads = 0, apiWrites = 0;
@@ -96,84 +108,114 @@ export async function reconcile({ token, dryRun = true, fetcher = fetch, log = c
   if (addresses[0] !== addresses[1]) throw new Error('Public IPv4 services disagree; refusing DNS changes');
   const ip = addresses[0];
   const read = dnsReader ?? await authoritativeReader({ zone, request, publicIPv4 });
-  const correct = records => records.A.length === 1 && records.A[0].data === ip && records.CNAME.length === 0;
-  if (correct(await read(edgeHost))) {
-    log(`Completed public DNS verification: ${edgeHost} A ${ip}; zero GoDaddy requests`);
-    return [];
+  function requireApiAccess() {
+    if (!validPat(token)) throw new Error('GoDaddy Domains v3 requires a Personal Access Token');
+    if (!forceApiRetry && state.blockedUntil > now()) {
+      throw new Error(`Public DNS needs updating; GoDaddy quota cooldown until ${new Date(state.blockedUntil).toISOString()}; zero GoDaddy requests`);
+    }
   }
-  const observed = await read(edgeHost, { conflicts: true });
-  if (correct(observed)) {
-    log(`Completed public DNS verification: ${edgeHost} A ${ip}; zero GoDaddy requests`);
-    return [];
-  }
-  if (observed.CNAME.length || observed.A.length > 1 || observed.conflicts?.length) {
-    throw new Error(`Conflicting DNS records at shared edge ${edgeHost}`);
-  }
-  const ttl = observed.A[0]?.ttl ?? 600;
-  if (!validTtl(ttl)) throw new Error(`Unexpected authoritative TTL for ${edgeHost}`);
-  const plan = { name: recordName, type: 'A', data: ip, ttl };
-  log(`PLAN ${edgeHost}: A ${ip}; ttl=${ttl}`);
-  if (dryRun) {
-    log('Completed dry run: 1 change; zero GoDaddy requests');
-    return [plan];
-  }
-  if (!validPat(token)) throw new Error('GoDaddy Domains v3 requires a Personal Access Token');
-  if (!forceApiRetry && state.blockedUntil > now()) {
-    throw new Error(`Public DNS needs updating; GoDaddy quota cooldown until ${new Date(state.blockedUntil).toISOString()}; zero GoDaddy requests`);
-  }
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' };
-  async function goDaddy(method, url, body) {
+  async function goDaddy(method, url, host, body) {
+    const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+    if (method !== 'GET') headers['Idempotency-Key'] = randomUUID();
     const response = await request(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) throw new Error(`GoDaddy v3 ${method} for ${edgeHost} returned HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`GoDaddy v3 ${method} for ${host} returned HTTP ${response.status}`);
     return response;
   }
-  const query = new URLSearchParams({ name: recordName, pageSize: '100' });
-  const response = await goDaddy('GET', `${recordsUrl}?${query}`);
-  const body = await response.json().catch(() => null);
-  if (!Array.isArray(body?.items) || (body.links !== undefined && !Array.isArray(body.links)) ||
-    body.items.length > 1 || body.links?.some(link => link?.rel === 'next')) {
-    throw new Error(`Conflicting or invalid GoDaddy v3 records for ${edgeHost}`);
-  }
-  const [previous] = body.items;
-  if (body.items.length && (previous?.name !== recordName || previous.type !== 'A' ||
-    typeof previous.data !== 'string' || isIP(previous.data) !== 4 || !validTtl(previous.ttl) ||
-    typeof previous.recordId !== 'string' || !previous.recordId)) {
-    throw new Error(`Conflicting or invalid GoDaddy v3 records for ${edgeHost}`);
-  }
-  const fresh = await read(edgeHost, { conflicts: true });
-  if (correct(fresh)) {
-    log(`Completed public DNS verification: ${edgeHost} A ${ip}; zero GoDaddy writes`);
-    return [];
-  }
-  if (JSON.stringify(fresh) !== JSON.stringify(observed) || previous?.data !== observed.A[0]?.data) {
-    throw new Error(`DNS changed during reconciliation or GoDaddy v3 disagrees for ${edgeHost}; retry with a fresh plan`);
-  }
-  await save({ edgeRecovery: { recordedAt: new Date(now()).toISOString(), previous: previous ?? null } });
-  const url = previous ? `${recordsUrl}/${encodeURIComponent(previous.recordId)}` : recordsUrl;
-  await goDaddy(previous ? 'PUT' : 'POST', url, { ...plan, ttl: previous?.ttl ?? ttl });
-  for (let attempt = 0; attempt < 6; attempt++) {
-    if (correct(await read(edgeHost))) {
-      await save({ blockedUntil: 0 });
-      log(`Completed reconciliation: ${edgeHost} A ${ip}; ${apiReads} GoDaddy v3 reads, ${apiWrites} writes`);
-      return [plan];
+  async function listRecords(name, host) {
+    const query = new URLSearchParams({ name, pageSize: '100' });
+    const response = await goDaddy('GET', `${recordsUrl}?${query}`, host);
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body?.items) || (body.links !== undefined && !Array.isArray(body.links)) ||
+      body.items.some(record => record?.name !== name)) {
+      throw new Error(`Conflicting or invalid GoDaddy v3 records for ${host}`);
     }
-    if (attempt < 5) await pause(2000);
+    return { items: body.items, more: body.links?.some(link => link?.rel === 'next') };
   }
-  throw new Error(`Authoritative DNS verification pending for ${edgeHost}`);
+  async function verify(host, correct) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (correct(await read(host))) return;
+      if (attempt < 5) await pause(2000);
+    }
+    throw new Error(`Authoritative DNS verification pending for ${host}`);
+  }
+  async function reconcileSharedAddress() {
+    const correct = records => records.A.length === 1 && records.A[0].data === ip && records.CNAME.length === 0;
+    if (correct(await read(edgeHost))) return;
+    const observed = await read(edgeHost, { conflicts: true });
+    if (correct(observed)) return;
+    if (observed.CNAME.length || observed.A.length > 1 || observed.conflicts?.length) {
+      throw new Error(`Conflicting DNS records at shared edge ${edgeHost}`);
+    }
+    const ttl = observed.A[0]?.ttl ?? 600;
+    if (!validTtl(ttl)) throw new Error(`Unexpected authoritative TTL for ${edgeHost}`);
+    const plan = { name: recordName, type: 'A', data: ip, ttl };
+    log(`PLAN ${edgeHost}: A ${ip}; ttl=${ttl}`);
+    if (dryRun) return plan;
+
+    requireApiAccess();
+    const { items, more } = await listRecords(recordName, edgeHost);
+    const [previous] = items;
+    if (more || items.length > 1 || (previous && (previous.type !== 'A' ||
+      typeof previous.data !== 'string' || isIP(previous.data) !== 4 || !validTtl(previous.ttl) ||
+      typeof previous.recordId !== 'string' || !previous.recordId))) {
+      throw new Error(`Conflicting or invalid GoDaddy v3 records for ${edgeHost}`);
+    }
+    const fresh = await read(edgeHost, { conflicts: true });
+    if (correct(fresh)) return;
+    if (JSON.stringify(fresh) !== JSON.stringify(observed) || previous?.data !== observed.A[0]?.data) {
+      throw new Error(`DNS changed during reconciliation or GoDaddy v3 disagrees for ${edgeHost}; retry with a fresh plan`);
+    }
+    await save({ edgeRecovery: { recordedAt: new Date(now()).toISOString(), previous: previous ?? null } });
+    const url = previous ? `${recordsUrl}/${encodeURIComponent(previous.recordId)}` : recordsUrl;
+    await goDaddy(previous ? 'PUT' : 'POST', url, edgeHost, { ...plan, ttl: previous?.ttl ?? ttl });
+    await verify(edgeHost, correct);
+    log(`UPDATED ${edgeHost}: A ${ip}; verified through authoritative DNS`);
+    return plan;
+  }
+
+  const changes = [];
+  const addressChange = await reconcileSharedAddress();
+  if (addressChange) changes.push(addressChange);
+  const publicRecords = await Promise.all(names.map(host => read(host)));
+  for (const [index, host] of names.entries()) {
+    if (occupied(publicRecords[index]) || occupied(await read(host, { conflicts: true }))) continue;
+    const name = host.slice(0, -(zone.length + 1));
+    const plan = { name, type: 'CNAME', data: `${edgeHost}.`, ttl: 600 };
+    log(`PLAN ${host}: CNAME ${edgeHost}; ttl=${plan.ttl}`);
+    if (!dryRun) {
+      requireApiAccess();
+      const { items, more } = await listRecords(name, host);
+      if (items.length || more) {
+        log(`Preserved existing GoDaddy records for ${host}`);
+        continue;
+      }
+      await goDaddy('POST', recordsUrl, host, plan);
+      await verify(host, records => records.CNAME.length === 1 && records.CNAME[0].data === edgeHost && !records.A.length);
+      log(`CREATED ${host}: CNAME ${edgeHost}; verified through authoritative DNS`);
+    }
+    changes.push(plan);
+  }
+  if (dryRun && changes.length) log(`Completed dry run: ${changes.length} planned changes; zero GoDaddy requests`);
+  else if (apiReads || apiWrites) {
+    if (apiWrites && state.blockedUntil) await save({ blockedUntil: 0 });
+    log(`Completed reconciliation: ${edgeHost} A ${ip}; ${apiReads} GoDaddy v3 reads, ${apiWrites} writes`);
+  } else log(`Completed public DNS verification: ${edgeHost} A ${ip}; checked ${names.length} configured hostnames; zero GoDaddy requests`);
+  return changes;
 }
 
 // ConfigMap mounts are symlinks; compare resolved paths so the Job runs the CLI.
 if (process.argv[1] && import.meta.url === pathToFileURL(await realpath(process.argv[1])).href) {
   try {
     const dryRun = process.env.DRY_RUN !== 'false';
+    const hosts = JSON.parse(await readFile(process.env.HOSTS_FILE ?? '/hosts/public-hosts.json', 'utf8'));
     const token = dryRun ? undefined : (await readFile(process.env.TOKEN_FILE ?? '/credentials/token', 'utf8')).trim();
-    await reconcile({ token,
+    await reconcile({ hosts, token,
       dryRun,
       stateStore: dryRun ? undefined : fileState(process.env.STATE_FILE ?? '/state/godaddy-v3-quota.json'),
       forceApiRetry: process.env.FORCE_API_RETRY === 'true' });
   } catch (error) {
     // Credential values and upstream response bodies must never enter logs.
-    const message = error instanceof SyntaxError ? 'Invalid DDNS recovery state JSON' :
+    const message = error instanceof SyntaxError ? 'Invalid DDNS configuration or recovery state JSON' :
       error.code ? 'Could not read updater configuration' : error.message;
     console.error(`ERROR: ${message}`);
     process.exitCode = 1;
