@@ -6,14 +6,15 @@ Current layout:
 application hostname --CNAME--> ddns_edge.cormierconsulting.io --A--> current WAN IPv4
 ```
 
-Only `ddns_edge` changes its A-record address when the WAN IP changes. Application
-records are created or repaired as direct CNAMEs to it. DNS verification does not
-use GoDaddy's domain/zone API.
+The CronJob creates or updates only the A record for `ddns_edge.cormierconsulting.io`.
+Application DNS is provisioned as direct CNAMEs pointing to that name. The nine
+current public edge aliases, including Cutaway, were verified on both authoritative
+nameservers on November 28, 2026.
 
 `public-edge/public-edge-ddns` is a Kubernetes CronJob that reconciles the public
-IPv4 address every five minutes. It reads `public-hosts.json` directly from the
-existing `public-edge-config` ConfigMap at the start of each Job. Continue managing
-the public hostname list through the Public Web Access Helm app in Rancher.
+IPv4 address every five minutes. Manage the gateway hostname list through the
+Public Web Access Helm app in Rancher. For each new gateway hostname, provision
+its CNAME to `ddns_edge.cormierconsulting.io` in GoDaddy.
 
 GoDaddy Domains v3 uses a dedicated production Personal Access Token with
 `domains.domain:read` and `domains.dns:update`. Store it under `token` in the
@@ -25,36 +26,28 @@ DNS webhook uses its own credential.
 ## Shared edge model
 
 - `ddns_edge.cormierconsulting.io` is the only A record maintained for WAN IPv4.
-- Every hostname in `public-edge-config/public-hosts.json` is a **direct CNAME**
-  to that owner. Existing chained aliases are retargeted and missing aliases created.
+- Each application hostname uses a direct CNAME to the shared owner. The updater
+  queries only the shared owner's DNS records.
 - Both IP services must agree on a valid public IPv4 address.
 - Discover public GoDaddy NS delegation through Google and Cloudflare DNS over
   HTTPS, then query both authoritative DNS servers directly on port 53. This
   bypasses private split DNS and recursive cache delay. The nameservers must agree.
-- Verification and dry runs make **zero GoDaddy API calls**. For DNS drift,
-  the updater reads only the affected owners through the v3 `name` filter.
-  An ordinary WAN address change takes one filtered GET and one PUT by record ID.
-- API writes occur only for records whose DNS data differs from the desired model.
-  Authoritative DNS verifies each accepted write. Removed names are left untouched.
-- Check every changed owner through authoritative DNS and GoDaddy before writing.
-  Conflicting record types, inconsistent answers, or multiple A records on the
-  shared owner stop the run.
-- Replace an existing application A or CNAME by ID using a v3 PUT. For multiple
-  application A records, save the full record set and TTLs, remove the extra A
-  records, then replace the last one with the CNAME. The shared A is verified
-  before application aliases are updated. The state PVC retains the original
-  records if a conversion is interrupted.
-- Recheck each name immediately before changing it. Already-correct names are
-  skipped, while unexpected concurrent changes abort the plan for a fresh retry.
+- Verification and dry runs make **zero GoDaddy API calls**. A WAN address
+  change takes one filtered GET for `ddns_edge` and one PUT by record ID. If the
+  shared A record is missing, the job creates it with POST.
+- Compare authoritative DNS and GoDaddy before writing. Conflicting record types,
+  inconsistent answers, or multiple A records on the shared owner stop the run.
+  Record the prior A value and TTL in the state PVC, then verify any write through
+  authoritative DNS.
 - The exact `ddns_edge` spelling, including its underscore, is preserved.
 - GET and PUT use bounded retries for transient network and server errors.
-  After an ambiguous POST or DELETE, the next run checks authoritative DNS again.
+  After an ambiguous POST, the next run checks authoritative DNS again.
   Monthly quota exhaustion
   persists a cooldown across Jobs with at most one automatic attempt daily (or
   the next UTC month boundary). DNS/IP checks still run every five minutes.
   Dry runs still show the plan during cooldown without contacting the API.
-- Failed or deferred DNS updates remain failed Jobs. Credentials and upstream
-  error bodies never enter logs. Public DNS backup/recovery data contains no tokens.
+- Failed or deferred DNS updates remain failed Jobs. Job logs and DNS recovery
+  data exclude credentials and upstream error bodies.
 
 Schedule: `*/5 * * * *`, America/Chicago. Overlapping scheduled Jobs are forbidden;
 each Job has a three-minute deadline, no Job-level retries, and one-day retention. Successful
@@ -114,7 +107,7 @@ in a successful Job's logs. Recursive resolvers can cache the previous DNS answe
 until their TTL expires.
 
 For future script updates, stage and preview first, then install, verify a manual
-run, and enable. The mounted hostname list updates when changed in Rancher.
+run, and enable.
 
 After GoDaddy restores quota, bypass the persisted cooldown for one explicit run:
 
@@ -126,7 +119,8 @@ node public-edge-ddns/manage.mjs run --force-api-retry
 This permits one manual attempt before the daily cooldown expires. Successful
 reconciliation clears the cooldown. Enable the schedule after the Job completes.
 The 1 GiB `public-edge-ddns-state` Longhorn PVC stores v3 cooldown and DNS recovery
-in `godaddy-v3-quota.json`. The legacy `quota.json` still holds earlier recovery data.
+in `godaddy-v3-quota.json`. `edgeRecovery` records the prior shared A record.
+Earlier alias recovery entries and the original `quota.json` are retained.
 
 ## Pause and rollback
 
@@ -134,11 +128,10 @@ in `godaddy-v3-quota.json`. The legacy `quota.json` still holds earlier recovery
 node public-edge-ddns/manage.mjs suspend
 ```
 
-Suspending prevents future scheduled runs; inspect and wait for any active Job
-before restoring DNS. Restore only the changed type/name record sets from the
-saved pre-change records through GoDaddy. Delete only records created by the run
-when the recovery record set for that owner is empty. Enabling scheduling resumes
-reconciliation to the current WAN IPv4 and direct application CNAMEs.
+Suspend future scheduled runs and wait for any active Job before restoring DNS.
+Use `edgeRecovery` to restore the prior shared A record in GoDaddy. If it contains
+a null `previous` value, the job created that A record. Enabling scheduling resumes
+reconciliation of the shared A record to the current WAN IPv4.
 
 To retire this updater after suspending it and checking active Jobs, delete only
 its CronJob, NetworkPolicy, `public-edge-ddns-v3-script` ConfigMap, and

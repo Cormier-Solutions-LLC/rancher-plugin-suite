@@ -33,7 +33,6 @@
                   "image": "node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf",
                   "command": ["node", "/app/updater.mjs"],
                   "env": [
-                    {"name": "DNS_ZONE", "value": "cormierconsulting.io"},
                     {"name": "DRY_RUN", "value": "false"}
                   ],
                   "resources": {
@@ -46,17 +45,12 @@
                   },
                   "volumeMounts": [
                     {"name": "script", "mountPath": "/app", "readOnly": true},
-                    {"name": "hosts", "mountPath": "/hosts", "readOnly": true},
                     {"name": "credentials", "mountPath": "/credentials", "readOnly": true},
                     {"name": "state", "mountPath": "/state"}
                   ]
                 }],
                 "volumes": [
                   {"name": "script", "configMap": {"name": "public-edge-ddns-v3-script"}},
-                  {"name": "hosts", "configMap": {
-                    "name": "public-edge-config",
-                    "items": [{"key": "public-hosts.json", "path": "public-hosts.json"}]
-                  }},
                   {"name": "state", "persistentVolumeClaim": {"claimName": "public-edge-ddns-state"}},
                   {"name": "credentials", "secret": {
                     "secretName": "public-edge-ddns-godaddy-v3", "defaultMode": 288,
