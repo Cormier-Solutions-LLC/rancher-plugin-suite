@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { reconcile, publicIPv4, fileState } from './updater.mjs';
+import { Readable } from 'node:stream';
+import { reconcile, publicIPv4, fileState, probeOrigin } from './updater.mjs';
 import { authoritativeReader } from './authoritative-dns.mjs';
 
 const zone = 'cormierconsulting.io';
@@ -141,6 +143,45 @@ test('failed destination readiness and unrelated aliases stop the shared route c
   f.records.vault.data = 'third-party.example.net.';
   await assert.rejects(reconcile({ ...f.options, contaboMode: 'migrate' }), /unexpected alias.*vault/);
   assert.deepEqual(f.writes, []);
+});
+
+function probeResponse(statusCode, body, inspect = () => {}) {
+  return (options, callback) => {
+    inspect(options);
+    const response = Readable.from([body]);
+    response.statusCode = statusCode;
+    callback(response);
+    return new EventEmitter();
+  };
+}
+
+test('Contabo HTTPS probes use each application readiness contract and preserve TLS hostname', async () => {
+  const cases = [
+    ['rancher', '/ping', 'pong\n'],
+    ['access', '/health/ready', '{"status":"ready"}'],
+    ['licensing', '/health/ready', '{"status":"ready"}'],
+    ['vault', '/health/ready', '{"ready":true}'],
+    ['invoicing', '/api/health/ready', '{"status":"ok"}'],
+    ['ui', '/health/ready', '{"ok":true}'],
+  ];
+  for (const [label, path, body] of cases) {
+    const host = `${label}.${zone}`;
+    const get = probeResponse(200, body, options => {
+      assert.equal(options.hostname, contaboIp);
+      assert.equal(options.servername, host);
+      assert.equal(options.headers.Host, host);
+      assert.equal(options.path, path);
+    });
+    assert.equal(await probeOrigin(host, contaboIp, get), true, host);
+  }
+});
+
+test('Contabo HTTPS probes reject fallback HTML and unsuccessful readiness bodies', async () => {
+  const host = `invoicing.${zone}`;
+  for (const body of ['<html>Fallback page</html>', '{"status":"starting"}', '{"status":true}', 'null', ' '.repeat(4097)]) {
+    assert.equal(await probeOrigin(host, contaboIp, probeResponse(200, body)), false);
+  }
+  assert.equal(await probeOrigin(host, contaboIp, probeResponse(503, '{"status":"ok"}')), false);
 });
 
 test('rejects private, reserved, malformed and IPv6 addresses', () => {

@@ -11,8 +11,15 @@ const edgeHost = `${recordName}.${zone}`;
 const contaboName = 'contabo_edge';
 const contaboHost = `${contaboName}.${zone}`;
 const contaboAddress = '217.77.1.70';
-const contaboApps = ['access', 'licensing', 'vault', 'invoicing', 'ui'].map(name => `${name}.${zone}`);
 const rancherHost = `rancher.${zone}`;
+const appReadiness = new Map([
+  [`access.${zone}`, { path: '/health/ready', field: 'status', ready: 'ready' }],
+  [`licensing.${zone}`, { path: '/health/ready', field: 'status', ready: 'ready' }],
+  [`vault.${zone}`, { path: '/health/ready', field: 'ready', ready: true }],
+  [`invoicing.${zone}`, { path: '/api/health/ready', field: 'status', ready: 'ok' }],
+  [`ui.${zone}`, { path: '/health/ready', field: 'ok', ready: true }],
+]);
+const contaboApps = [...appReadiness.keys()];
 const recordsUrl = `https://api.godaddy.com/v3/domains/zones/${zone}/dns-records`;
 const ipServices = ['https://api.ipify.org', 'https://checkip.amazonaws.com'];
 const validTtl = ttl => Number.isInteger(ttl) && ttl >= 600 && ttl <= 86400;
@@ -58,28 +65,40 @@ function configuredHosts(hosts) {
   return [...new Set(hosts)].sort();
 }
 
-function probeOrigin(host, ip) {
+export function probeOrigin(host, ip, requestGet = get) {
+  const rancher = host === rancherHost;
+  const readiness = appReadiness.get(host);
+  if (!rancher && !readiness) return Promise.resolve(false);
   return new Promise(resolve => {
-    const rancher = host === rancherHost;
-    const request = get({
+    const request = requestGet({
       hostname: ip, servername: host, headers: { Host: host },
-      path: rancher ? '/ping' : '/health/ready', signal: AbortSignal.timeout(8000),
+      path: rancher ? '/ping' : readiness.path, signal: AbortSignal.timeout(8000),
     }, response => {
-      if (!rancher || response.statusCode !== 200) {
+      if (response.statusCode !== 200) {
         response.resume();
-        resolve(response.statusCode === 200);
+        resolve(false);
         return;
       }
       let body = '';
       response.setEncoding('utf8');
       response.on('data', chunk => {
         body += chunk;
-        if (body.length > 16) {
+        if (body.length > (rancher ? 16 : 4096)) {
           resolve(false);
           response.destroy();
         }
       });
-      response.on('end', () => resolve(body.trim() === 'pong'));
+      response.on('end', () => {
+        if (rancher) {
+          resolve(body.trim() === 'pong');
+          return;
+        }
+        try {
+          resolve(JSON.parse(body)?.[readiness.field] === readiness.ready);
+        } catch {
+          resolve(false);
+        }
+      });
       response.on('error', () => resolve(false));
     });
     request.on('error', () => resolve(false));
