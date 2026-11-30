@@ -6,13 +6,27 @@ import subprocess
 import tempfile
 import unittest
 
-from certificate_init import harden_certificate_init
+from certificate_init import harden_certificate_init, harden_database_startup
 
 
 class CertificateInitTests(unittest.TestCase):
     def test_rejects_unknown_chart_script(self):
         with self.assertRaises(ValueError):
             harden_certificate_init(["bash", "-c", "echo changed upstream"])
+
+    def test_database_startup_restricts_keys_before_exec(self):
+        for role in ("master", "tserver"):
+            command = "exec ${k8s_parent} /home/yugabyte/bin/yb-" + role
+            args = ["/bin/bash", "-c", command]
+            fixed = harden_database_startup(args, role)
+            self.assertEqual(fixed[:2], args[:2])
+            self.assertEqual(args[2], command)
+            self.assertEqual(fixed[2].splitlines()[-1], command)
+            self.assertIn("-type f -name 'node.*.key' -exec chmod 0600", fixed[2].splitlines()[0])
+
+    def test_rejects_unknown_database_startup_script(self):
+        with self.assertRaises(ValueError):
+            harden_database_startup(["/bin/bash", "-c", "echo changed upstream"], "tserver")
 
     @unittest.skipUnless(os.name == "posix", "requires Linux symlink and mode semantics")
     def test_repeated_startup_repairs_legacy_self_link(self):

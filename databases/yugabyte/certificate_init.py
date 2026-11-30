@@ -1,4 +1,4 @@
-"""Harden the pinned chart's certificate initializer for repeated startup."""
+"""Harden certificate permissions during initialization and database startup."""
 
 
 def harden_certificate_init(command):
@@ -24,3 +24,13 @@ chmod u+rwx,go-rwx /mnt/disk0/certs"""
             raise ValueError("Pinned chart certificate initializer changed")
         script = script.replace(old, new)
     return [*command[:-1], script]
+
+
+def harden_database_startup(args, role):
+    """Restrict persisted private keys after the data mount is ready."""
+    entry = "exec ${k8s_parent} /home/yugabyte/bin/yb-" + role
+    if len(args) != 3 or args[-1].count(entry) != 1:
+        raise ValueError("Pinned chart database startup command changed")
+    guard = "find /mnt/disk0/certs -maxdepth 1 -type f -name 'node.*.key' -exec chmod 0600 {} +"
+    script = args[-1].replace(entry, guard + " && \\" + "\n" + entry)
+    return [*args[:-1], script]

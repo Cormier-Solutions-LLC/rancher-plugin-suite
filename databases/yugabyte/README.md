@@ -48,6 +48,10 @@ checks execute `SELECT 1` over a local authenticated-administration socket;
 container Running alone is not database readiness. Administrator credentials
 are in `yugabyte/yugabyte-admin`; never print or distribute them to applications.
 Certificate rotation requires a controlled rolling restart before expiry.
+Startup restricts persisted node private keys to mode `0600` before the database
+process reads them. Separate xCluster peer CA certificates are staged under
+`/mnt/disk0/xcluster-certs/<replication-group>/ca.crt` on every database process.
+Keep the local cluster CA and node private keys in the existing certificate path.
 Both `durable_wal_write` and `require_durable_wal_write` are enabled on masters
 and data servers. Same-site replication alone does not replace durable WAL writes.
 

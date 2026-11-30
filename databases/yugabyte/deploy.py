@@ -1,5 +1,5 @@
 import json, subprocess, pathlib, sys, yaml, os, urllib.request, tarfile, hashlib, shutil
-from certificate_init import harden_certificate_init
+from certificate_init import harden_certificate_init, harden_database_startup
 
 REPO=pathlib.Path(__file__).resolve().parents[2]
 ROOT=REPO/'.local'/'yugabyte-render';ROOT.mkdir(parents=True,exist_ok=True)
@@ -57,7 +57,11 @@ for h,nodes,cpu,mem in HOSTS:
  name='yb-pve'+h
  values={'fullnameOverride':name,'oldNamingStyle':False,'isMultiAz':True,'AZ':'proxmox'+h,'masterAddresses':masters,'replicas':{'master':1,'tserver':2,'totalMasters':3},'Image':{'tag':'2026.1.2.0-b137'},'resource':{'master':{'requests':{'cpu':'0.5','memory':'1Gi'},'limits':{'cpu':'0.5','memory':'1Gi'}},'tserver':{'requests':{'cpu':cpu,'memory':mem},'limits':{'cpu':cpu,'memory':mem}}},'storage':{'master':{'count':1,'size':'5Gi','storageClass':'yugabyte-local-xfs-retain'},'tserver':{'count':1,'size':'20Gi','storageClass':'yugabyte-local-xfs-retain'}},'enableLoadBalancer':False,'serviceEndpoints':[],'yugabytedUi':{'enabled':False},'tls':{'enabled':True,'nodeToNode':True,'clientToServer':True,'insecure':False,'rootCA':{'cert':ca,'key':''},'certManager':{'enabled':True,'bootstrapSelfsigned':False,'issuer':'yugabyte-ca','certificates':{'duration':'8760h','renewBefore':'720h'}}},'gflags':{'master':{'placement_cloud':'onprem','placement_region':'lab','placement_zone':'proxmox'+h},'tserver':{'placement_cloud':'onprem','placement_region':'lab','placement_zone':'proxmox'+h,'ysql_enable_auth':True,'ysql_hba_conf_csv':'local all yugabyte trust,hostssl all all 0.0.0.0/0 md5','enable_ysql_conn_mgr':False}},'commonLabels':{'database.cormiersolutions.com/universe':'shared','database.cormiersolutions.com/physical-host':'proxmox'+h}}
  for role in ['master','tserver']:
-  values['gflags'][role].update(durable_wal_write=True,require_durable_wal_write=True)
+  values['gflags'][role].update(
+   durable_wal_write=True,
+   require_durable_wal_write=True,
+   certs_for_cdc_dir='/mnt/disk0/xcluster-certs',
+  )
  path=ROOT/(name+'-values.json');path.write_text(json.dumps(values,indent=2))
  rendered=run([HELM,'template',name,str(ROOT/'yugabyte'),'-n',NS,'-f',str(path)])
  items=[x for x in yaml.safe_load_all(rendered) if x]
@@ -79,6 +83,7 @@ for h,nodes,cpu,mem in HOSTS:
      c['resources']={'requests':{'cpu':'5m','memory':'16Mi'},'limits':{'cpu':'5m','memory':'16Mi'}}
     elif c['name'] not in ('yb-master','yb-tserver'): raise RuntimeError('Unexpected sidecar '+c['name'])
     else:
+     c['args']=harden_database_startup(c['args'],role)
      if not master:
       c['readinessProbe']={'exec':{'command':['/home/yugabyte/bin/ysqlsh','-h','/tmp/.yb.0.0.0.0:5433','-U','yugabyte','-At','-c','SELECT 1']},'periodSeconds':5,'timeoutSeconds':5,'failureThreshold':3}
      c['startupProbe']={'tcpSocket':{'port':7100 if master else 5433},'periodSeconds':5,'timeoutSeconds':3,'failureThreshold':120}
