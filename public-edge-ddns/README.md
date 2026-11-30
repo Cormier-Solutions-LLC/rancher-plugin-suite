@@ -127,6 +127,35 @@ Earlier alias recovery entries and the original `quota.json` are retained.
 
 ## Pause and rollback
 
+### Contabo application route
+
+The optional `public-edge/public-edge-contabo-routing` ConfigMap selects the route.
+With the ConfigMap absent or its `mode` set to `off`, the existing WAN updater
+continues managing `ddns_edge`. Start the new code in this mode.
+
+- `migrate` moves the five existing application CNAMEs from `ddns_edge` to
+  `contabo_edge` after each production hostname and Rancher answers over verified HTTPS
+  at the Contabo floating IP. The job preserves the original aliases in its state PVC.
+  A resumed migration accepts aliases already moved and rejects unexpected targets.
+- `contabo` keeps the shared app A record on the Contabo floating IP.
+- `home` follows the home WAN IPv4 confirmed by both existing IP services.
+  A change to the shared A record requires successful direct HTTPS checks to
+  the chosen IP. The check uses each production hostname for TLS and HTTP routing.
+
+The five application CNAMEs stay pointed at `contabo_edge` after migration.
+Rancher already uses the same DNS target, so the home route requires Rancher
+recovery as part of the promotion. The home promotion procedure sets `mode`
+to `home` only after fencing Contabo writers and promoting home workloads.
+The job publishes the change on its next run. Failback sets `mode` to
+`contabo` after the reverse handoff and fencing. The job does not promote
+databases or start writers. Recursive DNS caches can retain the previous
+address for the A-record TTL, so keep the former site fenced during that window.
+
+Use a server-side dry run or an updater preview before arming a route. Record
+and verify the selected mode in the home cluster. The state PVC retains the
+previous shared address in `contaboEdgeRecovery` and the original application
+CNAMEs in `contaboAliasRecovery`.
+
 ```powershell
 node public-edge-ddns/manage.mjs suspend
 ```

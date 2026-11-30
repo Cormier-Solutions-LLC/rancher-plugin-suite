@@ -66,6 +66,83 @@ function fixture(records = record([address()]), initialState = {}, aliases = {})
   } };
 }
 
+const contaboEdge = 'contabo_edge.' + zone;
+const contaboIp = '217.77.1.70';
+const contaboApps = ['access', 'licensing', 'vault', 'invoicing', 'ui'];
+
+function contaboFixture(target) {
+  const records = {
+    ddns_edge: providerA(ip, 600),
+    contabo_edge: { name: 'contabo_edge', type: 'A', data: contaboIp, ttl: 600, recordId: 'contabo-edge' },
+    ...Object.fromEntries(contaboApps.map(name =>
+      [name, { name, type: 'CNAME', data: target + '.', ttl: 3600, recordId: name }])),
+  };
+  const writes = [], probes = [];
+  let state = {};
+  const dnsReader = async host => {
+    const prior = records[host.slice(0, -(zone.length + 1))];
+    if (!prior) return record();
+    const entry = address(prior.data.replace(/\.$/, ''), prior.ttl);
+    return prior.type === 'A' ? record([entry]) : record([], [entry]);
+  };
+  const fetcher = async (url, options) => {
+    const endpoint = new URL(url);
+    if (endpoint.hostname !== 'api.godaddy.com') return new Response(ip);
+    if (options.method === 'GET') return Response.json({ items: [records[endpoint.searchParams.get('name')]] });
+    assert.equal(options.method, 'PUT');
+    const replacement = JSON.parse(options.body);
+    const prior = records[replacement.name];
+    assert.equal(endpoint.pathname, collection + '/' + prior.recordId);
+    writes.push(replacement);
+    records[replacement.name] = { ...replacement, recordId: prior.recordId };
+    return new Response(null, { status: 200 });
+  };
+  const checkOrigin = async (host, destination) => { probes.push({ host, destination }); return true; };
+  return { writes, probes, records, state: () => state, options: {
+    token, dryRun: false, dnsReader, fetcher, checkOrigin, log: () => {},
+    pause: async () => {}, stateStore: { read: async () => state, write: async saved => { state = saved; } },
+  } };
+}
+
+test('default mode preserves Contabo and application DNS', async () => {
+  const f = contaboFixture(edge);
+  await reconcile(f.options);
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.probes, []);
+});
+
+test('Contabo migration verifies each origin, rewrites five aliases once, and preserves rollback data', async () => {
+  const f = contaboFixture(edge);
+  await reconcile({ ...f.options, contaboMode: 'migrate' });
+  assert.deepEqual(f.writes.map(write => write.name), contaboApps);
+  assert.ok(f.writes.every(write => write.type === 'CNAME' && write.data === contaboEdge + '.'));
+  assert.equal(f.probes.length, 6);
+  assert.ok(f.probes.every(probe => probe.destination === contaboIp));
+  assert.equal(f.state().contaboAliasRecovery['vault.' + zone].ttl, 3600);
+  await reconcile({ ...f.options, contaboMode: 'migrate' });
+  assert.equal(f.writes.length, 5);
+});
+
+test('a promoted home origin replaces only the Contabo address, and recovery returns it to Contabo', async () => {
+  const f = contaboFixture(contaboEdge);
+  await reconcile({ ...f.options, contaboMode: 'home' });
+  assert.deepEqual(f.writes, [{ name: 'contabo_edge', type: 'A', data: ip, ttl: 600 }]);
+  assert.equal(f.state().contaboEdgeRecovery.previous.data, contaboIp);
+  assert.ok(f.probes.some(probe => probe.host === 'rancher.' + zone && probe.destination === ip));
+  await reconcile({ ...f.options, contaboMode: 'contabo' });
+  assert.equal(f.writes[1].data, contaboIp);
+});
+
+test('failed destination readiness and unrelated aliases stop the shared route change', async () => {
+  const f = contaboFixture(contaboEdge);
+  await assert.rejects(reconcile({ ...f.options, contaboMode: 'home',
+    checkOrigin: async host => host !== 'rancher.' + zone }), /readiness failed.*rancher/);
+  assert.deepEqual(f.writes, []);
+  f.records.vault.data = 'third-party.example.net.';
+  await assert.rejects(reconcile({ ...f.options, contaboMode: 'migrate' }), /unexpected alias.*vault/);
+  assert.deepEqual(f.writes, []);
+});
+
 test('rejects private, reserved, malformed and IPv6 addresses', () => {
   for (const value of ['10.0.0.1', '192.168.1.1', '172.16.1.1', '100.64.1.1', '127.0.0.1', '169.254.1.1',
     '198.51.100.1', '203.0.113.1', '224.0.0.1', '255.255.255.255', '1.2.3.999', '::1']) assert.equal(publicIPv4(value), false);

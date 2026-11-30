@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile, rename } from 'node:fs/promises';
+import { get } from 'node:https';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { authoritativeReader } from './authoritative-dns.mjs';
@@ -7,6 +8,11 @@ import { authoritativeReader } from './authoritative-dns.mjs';
 const zone = 'cormierconsulting.io';
 const recordName = 'ddns_edge';
 const edgeHost = `${recordName}.${zone}`;
+const contaboName = 'contabo_edge';
+const contaboHost = `${contaboName}.${zone}`;
+const contaboAddress = '217.77.1.70';
+const contaboApps = ['access', 'licensing', 'vault', 'invoicing', 'ui'].map(name => `${name}.${zone}`);
+const rancherHost = `rancher.${zone}`;
 const recordsUrl = `https://api.godaddy.com/v3/domains/zones/${zone}/dns-records`;
 const ipServices = ['https://api.ipify.org', 'https://checkip.amazonaws.com'];
 const validTtl = ttl => Number.isInteger(ttl) && ttl >= 600 && ttl <= 86400;
@@ -52,10 +58,39 @@ function configuredHosts(hosts) {
   return [...new Set(hosts)].sort();
 }
 
+function probeOrigin(host, ip) {
+  return new Promise(resolve => {
+    const rancher = host === rancherHost;
+    const request = get({
+      hostname: ip, servername: host, headers: { Host: host },
+      path: rancher ? '/ping' : '/health/ready', signal: AbortSignal.timeout(8000),
+    }, response => {
+      if (!rancher || response.statusCode !== 200) {
+        response.resume();
+        resolve(response.statusCode === 200);
+        return;
+      }
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        body += chunk;
+        if (body.length > 16) {
+          resolve(false);
+          response.destroy();
+        }
+      });
+      response.on('end', () => resolve(body.trim() === 'pong'));
+      response.on('error', () => resolve(false));
+    });
+    request.on('error', () => resolve(false));
+  });
+}
+
 export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fetch, log = console.log,
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)), stateStore,
-  now = Date.now, forceApiRetry = false, dnsReader }) {
-  const names = configuredHosts(hosts);
+  now = Date.now, forceApiRetry = false, dnsReader, contaboMode = 'off', checkOrigin = probeOrigin }) {
+  if (!['off', 'migrate', 'contabo', 'home'].includes(contaboMode)) throw new Error('Invalid Contabo DNS mode');
+  const names = configuredHosts(hosts).filter(host => contaboMode === 'off' || !contaboApps.includes(host));
   let state = stateStore ? await stateStore.read() : {};
   const save = async patch => { state = { ...state, ...patch }; if (stateStore) await stateStore.write(state); };
   let apiReads = 0, apiWrites = 0;
@@ -138,7 +173,7 @@ export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fe
     }
     throw new Error(`Authoritative DNS verification pending for ${host}`);
   }
-  async function reconcileSharedAddress() {
+  async function reconcileSharedAddress(recordName, edgeHost, ip, recoveryKey, requireOrigin = async () => {}) {
     const correct = records => records.A.length === 1 && records.A[0].data === ip && records.CNAME.length === 0;
     if (correct(await read(edgeHost))) return;
     const observed = await read(edgeHost, { conflicts: true });
@@ -149,6 +184,7 @@ export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fe
     const ttl = observed.A[0]?.ttl ?? 600;
     if (!validTtl(ttl)) throw new Error(`Unexpected authoritative TTL for ${edgeHost}`);
     const plan = { name: recordName, type: 'A', data: ip, ttl };
+    await requireOrigin();
     log(`PLAN ${edgeHost}: A ${ip}; ttl=${ttl}`);
     if (dryRun) return plan;
 
@@ -165,7 +201,7 @@ export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fe
     if (JSON.stringify(fresh) !== JSON.stringify(observed) || previous?.data !== observed.A[0]?.data) {
       throw new Error(`DNS changed during reconciliation or GoDaddy v3 disagrees for ${edgeHost}; retry with a fresh plan`);
     }
-    await save({ edgeRecovery: { recordedAt: new Date(now()).toISOString(), previous: previous ?? null } });
+    await save({ [recoveryKey]: { recordedAt: new Date(now()).toISOString(), previous: previous ?? null } });
     const url = previous ? `${recordsUrl}/${encodeURIComponent(previous.recordId)}` : recordsUrl;
     await goDaddy(previous ? 'PUT' : 'POST', url, edgeHost, { ...plan, ttl: previous?.ttl ?? ttl });
     await verify(edgeHost, correct);
@@ -174,7 +210,7 @@ export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fe
   }
 
   const changes = [];
-  const addressChange = await reconcileSharedAddress();
+  const addressChange = await reconcileSharedAddress(recordName, edgeHost, ip, 'edgeRecovery');
   if (addressChange) changes.push(addressChange);
   const publicRecords = await Promise.all(names.map(host => read(host)));
   for (const [index, host] of names.entries()) {
@@ -195,6 +231,51 @@ export async function reconcile({ hosts = [], token, dryRun = true, fetcher = fe
     }
     changes.push(plan);
   }
+  if (contaboMode !== 'off') {
+    const destination = contaboMode === 'home' ? ip : contaboAddress;
+    const requireOrigin = async () => {
+      const targets = [rancherHost, ...contaboApps];
+      const ready = await Promise.all(targets.map(host => checkOrigin(host, destination)));
+      const failed = targets.filter((_, index) => !ready[index]);
+      if (failed.length) throw new Error(`Contabo DNS route held: HTTPS readiness failed for ${failed.join(', ')}`);
+    };
+    const isAlias = (records, target) => records.CNAME.length === 1 &&
+      records.CNAME[0].data === target && !records.A.length && !records.conflicts?.length;
+    const observed = await Promise.all(contaboApps.map(host => read(host, { conflicts: true })));
+    for (const [index, host] of contaboApps.entries()) {
+      if (isAlias(observed[index], contaboHost)) continue;
+      if (contaboMode !== 'migrate' || !isAlias(observed[index], edgeHost)) {
+        throw new Error(`Contabo DNS route held: unexpected alias for ${host}`);
+      }
+    }
+    if (contaboMode === 'migrate') await requireOrigin();
+    const change = await reconcileSharedAddress(contaboName, contaboHost, destination, 'contaboEdgeRecovery',
+      contaboMode === 'migrate' ? undefined : requireOrigin);
+    if (change) changes.push(change);
+    if (contaboMode === 'migrate') for (const [index, host] of contaboApps.entries()) {
+      if (isAlias(observed[index], contaboHost)) continue;
+      const name = host.slice(0, -(zone.length + 1));
+      const plan = { name, type: 'CNAME', data: `${contaboHost}.`, ttl: 600 };
+      log(`PLAN ${host}: CNAME ${contaboHost}; ttl=${plan.ttl}`);
+      if (!dryRun) {
+        requireApiAccess();
+        const { items, more } = await listRecords(name, host);
+        const [previous] = items;
+        if (more || items.length !== 1 || previous.type !== 'CNAME' ||
+          typeof previous.data !== 'string' || previous.data.toLowerCase().replace(/\.$/, '') !== edgeHost ||
+          !validTtl(previous.ttl) || typeof previous.recordId !== 'string' || !previous.recordId ||
+          !isAlias(await read(host, { conflicts: true }), edgeHost)) {
+          throw new Error(`DNS changed during migration or GoDaddy disagrees for ${host}`);
+        }
+        const recovery = state.contaboAliasRecovery ?? {};
+        if (!recovery[host]) await save({ contaboAliasRecovery: { ...recovery, [host]: previous } });
+        await goDaddy('PUT', `${recordsUrl}/${encodeURIComponent(previous.recordId)}`, host, plan);
+        await verify(host, records => isAlias(records, contaboHost));
+        log(`UPDATED ${host}: CNAME ${contaboHost}; verified through authoritative DNS`);
+      }
+      changes.push(plan);
+    }
+  }
   if (dryRun && changes.length) log(`Completed dry run: ${changes.length} planned changes; zero GoDaddy requests`);
   else if (apiReads || apiWrites) {
     if (apiWrites && state.blockedUntil) await save({ blockedUntil: 0 });
@@ -212,6 +293,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(await realpath(process.
     await reconcile({ hosts, token,
       dryRun,
       stateStore: dryRun ? undefined : fileState(process.env.STATE_FILE ?? '/state/godaddy-v3-quota.json'),
+      contaboMode: process.env.CONTABO_DNS_MODE,
       forceApiRetry: process.env.FORCE_API_RETRY === 'true' });
   } catch (error) {
     // Credential values and upstream response bodies must never enter logs.

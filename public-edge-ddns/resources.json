@@ -33,7 +33,10 @@
                   "image": "node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf",
                   "command": ["node", "/app/updater.mjs"],
                   "env": [
-                    {"name": "DRY_RUN", "value": "false"}
+                    {"name": "DRY_RUN", "value": "false"},
+                    {"name": "CONTABO_DNS_MODE", "valueFrom": {"configMapKeyRef": {
+                      "name": "public-edge-contabo-routing", "key": "mode", "optional": true
+                    }}}
                   ],
                   "resources": {
                     "requests": {"cpu": "10m", "memory": "32Mi"},
