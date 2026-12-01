@@ -190,7 +190,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 101
+        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -208,8 +208,12 @@ spec:
             failureThreshold: 60
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
-              port: api
+            exec:
+              command:
+                - /bin/bash
+                - -ec
+                - exec 3<>/dev/tcp/127.0.0.1/1514; exec 4<>/dev/tcp/127.0.0.1/55000
+            timeoutSeconds: 2
           resources:
             requests:
               cpu: 500m

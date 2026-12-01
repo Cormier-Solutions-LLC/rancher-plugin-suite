@@ -203,7 +203,7 @@ spec:
           readOnly: true
           subPath: worker-role.sh
       securityContext:
-        fsGroup: 101
+        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
       volumes:
