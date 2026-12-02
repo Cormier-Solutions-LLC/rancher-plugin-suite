@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import ssl
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -36,6 +38,52 @@ def decide(runner_set, runners, now, warm_count=16, idle_seconds=3600):
     return desired, last_active.isoformat().replace("+00:00", "Z"), busy, idle_for
 
 
+def reconcile(request, name, warm_count, idle_seconds):
+    set_path = "/autoscalingrunnersets/" + name
+    runners_path = "/ephemeralrunners?labelSelector=actions.github.com%2Fscale-set-name%3D" + name
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        runner_set = request(set_path)
+        if runner_set["spec"].get("maxRunners", 0) < warm_count:
+            raise RuntimeError("maxRunners is smaller than WARM_RUNNERS; leaving scaling unchanged")
+
+        runners = []
+        path = runners_path
+        while True:
+            page = request(path)
+            runners.extend(page["items"])
+            continuation = page.get("metadata", {}).get("continue")
+            if not continuation:
+                break
+            path = runners_path + "&continue=" + urllib.parse.quote(continuation, safe="")
+
+        # Sample time after all successful reads. API errors never cause scale-down.
+        now = dt.datetime.now(UTC)
+        desired, last_active, busy, idle_for = decide(runner_set, runners, now, warm_count, idle_seconds)
+        current = runner_set["spec"].get("minRunners", 0)
+        stored = runner_set["metadata"].get("annotations", {}).get(LAST_ACTIVE)
+        result = {"busy": busy, "idleSeconds": max(0, int(idle_for)),
+                  "minRunners": desired, "lastActiveAt": last_active}
+        if current == desired and stored == last_active:
+            return result
+
+        patch = {
+            "metadata": {
+                "resourceVersion": runner_set["metadata"]["resourceVersion"],
+                "annotations": {LAST_ACTIVE: last_active},
+            },
+            "spec": {"minRunners": desired},
+        }
+        try:
+            request(set_path, patch)
+            return result
+        except urllib.error.HTTPError as error:
+            if error.code != 409 or attempt == max_attempts - 1:
+                raise
+            # Refresh both inputs so a conflicting write cannot hide newly active runners.
+            time.sleep(0.25 * (2 ** attempt))
+
+
 def main():
     namespace = os.environ["RUNNER_NAMESPACE"]
     name = os.environ["RUNNER_SET"]
@@ -59,36 +107,7 @@ def main():
         with urllib.request.urlopen(req, context=context, timeout=20) as response:
             return json.load(response)
 
-    runner_set = request("/autoscalingrunnersets/" + name)
-    if runner_set["spec"].get("maxRunners", 0) < warm_count:
-        raise RuntimeError("maxRunners is smaller than WARM_RUNNERS; leaving scaling unchanged")
-    runners = []
-    path = "/ephemeralrunners?labelSelector=actions.github.com%2Fscale-set-name%3D" + name
-    while True:
-        page = request(path)
-        runners.extend(page["items"])
-        continuation = page.get("metadata", {}).get("continue")
-        if not continuation:
-            break
-        path = "/ephemeralrunners?labelSelector=actions.github.com%2Fscale-set-name%3D" + name
-        path += "&continue=" + urllib.parse.quote(continuation, safe="")
-
-    # The time is sampled after all successful reads. API errors never cause scale-down.
-    now = dt.datetime.now(UTC)
-    desired, last_active, busy, idle_for = decide(runner_set, runners, now, warm_count, idle_seconds)
-    current = runner_set["spec"].get("minRunners", 0)
-    stored = runner_set["metadata"].get("annotations", {}).get(LAST_ACTIVE)
-    if current != desired or stored != last_active:
-        patch = {
-            "metadata": {
-                "resourceVersion": runner_set["metadata"]["resourceVersion"],
-                "annotations": {LAST_ACTIVE: last_active},
-            },
-            "spec": {"minRunners": desired},
-        }
-        request("/autoscalingrunnersets/" + name, patch)
-    print(json.dumps({"busy": busy, "idleSeconds": max(0, int(idle_for)),
-                      "minRunners": desired, "lastActiveAt": last_active}), flush=True)
+    print(json.dumps(reconcile(request, name, warm_count, idle_seconds)), flush=True)
 
 
 if __name__ == "__main__":
