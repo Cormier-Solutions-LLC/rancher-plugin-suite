@@ -50,7 +50,7 @@ for db in databases:
  print('Encrypted backup complete: '+safe+' ('+str(final.stat().st_size)+' bytes)',flush=True)
 # Prune only this job's authenticated-backup file names, after every database
 # was backed up successfully. Recovery exports outside this PVC are untouched.
-cutoff=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=7)
+cutoff=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=3)
 for metadata in ROOT.glob('*.sql.gz.json'):
  try:
   old=json.loads(metadata.read_text());name=old['file']
@@ -58,4 +58,4 @@ for metadata in ROOT.glob('*.sql.gz.json'):
   if datetime.datetime.fromisoformat(old['created_utc'])<cutoff:
    (ROOT/name).unlink(missing_ok=True);metadata.unlink()
  except (ValueError,KeyError,OSError):continue
-print('All database backups completed successfully; seven-day retention applied',flush=True)
+print('All database backups completed successfully; three-day retention applied',flush=True)

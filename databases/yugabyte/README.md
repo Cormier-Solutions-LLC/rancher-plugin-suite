@@ -101,8 +101,8 @@ Invoicing keeps its original SQLite files and matching credential key.
 The home production YugabyteDB point-in-time recovery schedules for Access,
 Common UI, Invoicing, and Licensing were deleted after catalog snapshots filled
 the master disks. YugabyteDB's own snapshot cleanup removes the catalog copies.
-The home logical backup CronJob is suspended and its generated archives were
-removed from the backup PVC. The existing home YugabyteDB Longhorn volumes are
+The home logical backup CronJob was paused during cleanup, and its generated
+archives were removed from the backup PVC. The home YugabyteDB Longhorn volumes are
 excluded from the default recurring snapshot group. Independent recovery
 exports are outside this scope.
 
@@ -113,10 +113,9 @@ Check the running configuration with `yb-admin list_snapshot_schedules`,
 `yb-admin list_snapshots`, and `kubectl -n yugabyte get cronjob yugabyte-backup`.
 A deleted schedule can briefly remain visible while YugabyteDB removes its
 snapshots. If replacing a bound home claim, verify that its new Longhorn volume
-has `recurring-job-group.longhorn.io/default=disabled`. Do not re-enable backups
-or recreate PITR schedules as part of a routine redeploy. Removing PITR from an
-xCluster standby removes its ability to use PITR to rewind to the safe time
-during an unplanned failover.
+has `recurring-job-group.longhorn.io/default=disabled`. Do not recreate PITR
+schedules as part of a routine redeploy. A standby needs PITR to rewind to the
+xCluster safe time during an unplanned failover.
 
 ## Reproducible operations
 
@@ -185,7 +184,7 @@ schedule retains its state unless `--enable-schedule` is explicitly supplied. It
 recovery keys when backup storage already exists. Export the key securely off
 cluster, grant the reader CONNECT to each application database, and verify an
 encrypted backup plus independent restore before enabling the schedule. The
-backup PV uses Retain; seven-day retention applies only to generated archive
+backup PV uses Retain; three-day retention applies only to generated archive
 pairs. A backup PVC in this cluster is not an off-site copy.
 
 For large PostgreSQL imports, create primary keys before copying data and use
@@ -219,7 +218,8 @@ that bound. Backups therefore use TLS-verified coordinator host lists on hosts
 be revisited when resizing nodes or loading larger records.
 
 Nightly backups enumerate the six live application databases explicitly and run
-at 03:00 America/Chicago. They stream SQL through gzip and AES-256-CBC with
+at 03:00 America/Chicago. Each successful run prunes generated archives older
+than three days. They stream SQL through gzip and AES-256-CBC with
 PBKDF2, then authenticate ciphertext with a separately derived HMAC-SHA256 key.
 The manifest also records plaintext SHA-256 and length. Encrypted archives and
 the escrowed encryption key are copied outside Kubernetes for the restore drill.
