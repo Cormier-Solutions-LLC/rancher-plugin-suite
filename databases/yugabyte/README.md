@@ -218,7 +218,7 @@ that bound. Backups therefore use TLS-verified coordinator host lists on hosts
 be revisited when resizing nodes or loading larger records.
 
 One nightly full logical backup covers the ten listed application databases at
-03:00 America/Chicago. Each successful run prunes generated archives older
+09:00 UTC each day. Each successful run prunes generated archives older
 than three days. They stream SQL through gzip and AES-256-CBC with
 PBKDF2, then authenticate ciphertext with a separately derived HMAC-SHA256 key.
 The manifest also records plaintext SHA-256 and length. Encrypted archives and

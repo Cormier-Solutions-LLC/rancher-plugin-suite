@@ -92,10 +92,10 @@ spec:
               - key: tls.crt
                 path: ca.crt
               secretName: yugabyte-ca
-  schedule: 0 3 * * *
+  schedule: 0 9 * * *
   successfulJobsHistoryLimit: 1
   suspend: true
-  timeZone: America/Chicago
+  timeZone: Etc/UTC
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
