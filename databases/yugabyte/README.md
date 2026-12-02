@@ -217,8 +217,8 @@ that bound. Backups therefore use TLS-verified coordinator host lists on hosts
 08 and 09, whose read buffers accommodate the largest response. This list must
 be revisited when resizing nodes or loading larger records.
 
-Nightly backups enumerate the six live application databases explicitly and run
-at 03:00 America/Chicago. Each successful run prunes generated archives older
+One nightly full logical backup covers the ten listed application databases at
+03:00 America/Chicago. Each successful run prunes generated archives older
 than three days. They stream SQL through gzip and AES-256-CBC with
 PBKDF2, then authenticate ciphertext with a separately derived HMAC-SHA256 key.
 The manifest also records plaintext SHA-256 and length. Encrypted archives and

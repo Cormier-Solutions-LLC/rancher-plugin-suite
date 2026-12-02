@@ -23,7 +23,7 @@ spec:
             - /scripts/backup.py
             env:
             - name: BACKUP_DATABASES
-              value: licensing,tablelink,worldsim,registry_live_20261108,proofstudio_final_20261108,invoicing
+              value: access,common_ui,crypto_lab,invoicing,licensing,myproxmox,proofstudio_final_20261108,registry_live_20261108,tablelink,worldsim
             - name: BACKUP_HOSTS
               value: yb-pve08-yb-tserver-0.yb-pve08-yb-tservers.yugabyte.svc.cluster.local,yb-pve08-yb-tserver-1.yb-pve08-yb-tservers.yugabyte.svc.cluster.local,yb-pve09-yb-tserver-0.yb-pve09-yb-tservers.yugabyte.svc.cluster.local,yb-pve09-yb-tserver-1.yb-pve09-yb-tservers.yugabyte.svc.cluster.local
             image: yugabytedb/yugabyte:2026.1.2.0-b137@sha256:b6dba322c7340e1a87affd9b4715fa938354b6ab81b0b0833b07f6b5d085e274
