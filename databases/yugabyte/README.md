@@ -117,6 +117,27 @@ has `recurring-job-group.longhorn.io/default=disabled`. Do not recreate PITR
 schedules as part of a routine redeploy. A standby needs PITR to rewind to the
 xCluster safe time during an unplanned failover.
 
+## Production master quorum and storage
+
+Home runs one master on each of proxmox07, proxmox08, and proxmox09. The bound
+master claims are 32 GiB each. The namespace storage quota is 304 GiB, which
+leaves 48 GiB over the current 256 GiB of claims for later expansion. Verify
+free space on each Longhorn disk before increasing any claim. The existing
+StatefulSet claim templates still carry their initial size. Preserve the
+expanded bound claims during maintenance.
+
+Apply `master-storage-alerts.yaml` to home. Rancher Prometheus evaluates the
+master filesystem warning above 65% used and critical alert above 75% used.
+Contabo has one production master per cloud node. Apply
+`contabo-master-quorum.yaml` to Contabo. The budget selects only the three
+production master pods and requires two healthy masters for voluntary
+evictions. The home `master-quorum` budget already requires two.
+
+The elected Raft leader inside each universe is separate from the xCluster
+write role for the replicated application databases. Verify both master
+quorums, database readiness, application writer fencing and replication
+catch-up before reversing xCluster.
+
 ## Reproducible operations
 
 `deploy.py --base --apply` applies the budget, storage, certificate and endpoint

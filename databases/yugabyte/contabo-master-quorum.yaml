@@ -1,0 +1,17 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: contabo-master-quorum
+  namespace: yugabyte
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yb-master
+    matchExpressions:
+    - key: statefulset.kubernetes.io/pod-name
+      operator: In
+      values:
+      - yb-cloud01-yb-master-0
+      - yb-cloud02-yb-master-0
+      - yb-cloud03-yb-master-0

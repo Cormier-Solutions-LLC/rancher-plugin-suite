@@ -33,7 +33,7 @@ def obj(kind,name,spec,api='v1',ns=NS):
  return {'apiVersion':api,'kind':kind,'metadata':{'name':name,**({'namespace':ns} if ns else {})},'spec':spec}
 base=[{'apiVersion':'v1','kind':'Namespace','metadata':{'name':NS}},
  {'apiVersion':'storage.k8s.io/v1','kind':'StorageClass','metadata':{'name':'yugabyte-local-xfs-retain'},'provisioner':'driver.longhorn.io','allowVolumeExpansion':True,'reclaimPolicy':'Retain','volumeBindingMode':'WaitForFirstConsumer','parameters':{'numberOfReplicas':'1','dataLocality':'strict-local','diskSelector':'thin','fsType':'xfs','dataEngine':'v1','staleReplicaTimeout':'30'}},
- obj('ResourceQuota','yugabyte-budget',{'hard':{'requests.cpu':'16800m','limits.cpu':'16800m','requests.memory':'80Gi','limits.memory':'80Gi','requests.storage':'160Gi','persistentvolumeclaims':'12','pods':'12'}}),
+ obj('ResourceQuota','yugabyte-budget',{'hard':{'requests.cpu':'26800m','limits.cpu':'26800m','requests.memory':'89Gi','limits.memory':'89Gi','requests.storage':'304Gi','persistentvolumeclaims':'12','pods':'12'}}),
  obj('Issuer','yugabyte-selfsigned',{'selfSigned':{}},'cert-manager.io/v1'),
  obj('Certificate','yugabyte-ca',{'isCA':True,'commonName':'Cormier YugabyteDB CA','secretName':'yugabyte-ca','duration':'87600h','privateKey':{'algorithm':'RSA','size':2048},'issuerRef':{'name':'yugabyte-selfsigned','kind':'Issuer'}},'cert-manager.io/v1'),
  obj('Issuer','yugabyte-ca',{'ca':{'secretName':'yugabyte-ca'}},'cert-manager.io/v1'),

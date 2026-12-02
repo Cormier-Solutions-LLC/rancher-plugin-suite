@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: yugabyte-master-storage
+  namespace: yugabyte
+spec:
+  groups:
+  - name: yugabyte-master-storage
+    rules:
+    - alert: YugabyteMasterVolumeFillingUp
+      expr: |
+        kubelet_volume_stats_used_bytes{namespace="yugabyte",persistentvolumeclaim=~".*-yb-master-[0-9]+"}
+        / kubelet_volume_stats_capacity_bytes{namespace="yugabyte",persistentvolumeclaim=~".*-yb-master-[0-9]+"} > 0.65
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: "YugabyteDB master {{ $labels.persistentvolumeclaim }} is above 65% disk utilization"
+        description: "Check catalog snapshot growth and disk expansion headroom."
+    - alert: YugabyteMasterVolumeCritical
+      expr: |
+        kubelet_volume_stats_used_bytes{namespace="yugabyte",persistentvolumeclaim=~".*-yb-master-[0-9]+"}
+        / kubelet_volume_stats_capacity_bytes{namespace="yugabyte",persistentvolumeclaim=~".*-yb-master-[0-9]+"} > 0.75
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: "YugabyteDB master {{ $labels.persistentvolumeclaim }} is above 75% disk utilization"
+        description: "Check all master volumes and verify quota and Longhorn disk capacity before expanding a claim."
