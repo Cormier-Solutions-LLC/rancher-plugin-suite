@@ -96,6 +96,28 @@ and the World Simulator Docker container. Their original PVCs/named volume,
 credentials and encrypted off-cluster source archives remain for recovery.
 Invoicing keeps its original SQLite files and matching credential key.
 
+## Snapshot cleanup on 2026-12-02
+
+The home production YugabyteDB point-in-time recovery schedules for Access,
+Common UI, Invoicing, and Licensing were deleted after catalog snapshots filled
+the master disks. YugabyteDB's own snapshot cleanup removes the catalog copies.
+The home logical backup CronJob is suspended and its generated archives were
+removed from the backup PVC. The existing home YugabyteDB Longhorn volumes are
+excluded from the default recurring snapshot group. Independent recovery
+exports are outside this scope.
+
+The four matching production schedules on the Contabo xCluster standby were
+also deleted. Replication safe times continued to advance after the changes.
+
+Check the running configuration with `yb-admin list_snapshot_schedules`,
+`yb-admin list_snapshots`, and `kubectl -n yugabyte get cronjob yugabyte-backup`.
+A deleted schedule can briefly remain visible while YugabyteDB removes its
+snapshots. If replacing a bound home claim, verify that its new Longhorn volume
+has `recurring-job-group.longhorn.io/default=disabled`. Do not re-enable backups
+or recreate PITR schedules as part of a routine redeploy. Removing PITR from an
+xCluster standby removes its ability to use PITR to rewind to the safe time
+during an unplanned failover.
+
 ## Reproducible operations
 
 `deploy.py --base --apply` applies the budget, storage, certificate and endpoint
@@ -219,7 +241,7 @@ only the application service, leaving the legacy database profile disabled.
 Encrypted backups for all six databases passed HMAC, plaintext SHA-256/length,
 independent PostgreSQL 17 restore, logical constraint and COPY record-count
 checks. The TableLink backup includes both commissioned schema journal entries.
-Nightly backups are enabled at 03:00 America/Chicago; preserve external key
+Nightly backups were enabled at 03:00 America/Chicago during commissioning. Preserve external key
 escrow and arrange an external scheduled archive copy for ongoing disaster
 recovery. The current backup PVC remains in the same Kubernetes cluster.
 

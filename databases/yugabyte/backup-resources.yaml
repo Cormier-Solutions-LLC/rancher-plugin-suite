@@ -94,7 +94,7 @@ spec:
               secretName: yugabyte-ca
   schedule: 0 3 * * *
   successfulJobsHistoryLimit: 1
-  suspend: false
+  suspend: true
   timeZone: America/Chicago
 ---
 apiVersion: v1
