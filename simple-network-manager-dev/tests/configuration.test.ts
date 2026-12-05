@@ -407,3 +407,13 @@ assert.equal(buildIssuerEditorChange(editorInput,false,`ClusterIssuer//${editorI
 assert.throws(()=>buildIssuerEditorChange(editorInput,false,`Issuer/demo/${editorInput.name}`,[namespacedSameName,canonicalEditorProfile]),/outside the ACME form/);
 assert.equal(buildIssuerEditorChange(editorInput,true,'',[namespacedSameName]).kind,'ClusterIssuer');
 console.log('Issuer editor resolves scoped identities, rejects ambiguous saved selections and never converts a namespaced Issuer into a ClusterIssuer.');
+
+// Config › Test Connection reads cert-manager's Ready condition for the saved issuer only.
+import { issuerTestPath, issuerTestResult, testIssuerConnection } from '../pkg/simple-network-manager/config/issuer-test';
+assert.equal(issuerTestPath('c-1','ClusterIssuer','le prod'),'/k8s/clusters/c-1/apis/cert-manager.io/v1/clusterissuers/le%20prod');
+assert.equal(issuerTestPath('c-1','Issuer','le','apps'),'/k8s/clusters/c-1/apis/cert-manager.io/v1/namespaces/apps/issuers/le');
+assert.deepEqual(issuerTestResult({spec:{acme:{server:'https://acme-v02.api.letsencrypt.org/directory'}},status:{conditions:[{type:'Ready',status:'True'}]}}),{ok:true,message:'Connected: the ACME account is registered with acme-v02.api.letsencrypt.org.'});
+assert.equal(issuerTestResult({status:{conditions:[{type:'Ready',status:'False',reason:'ErrRegisterACMEAccount',message:'invalid email'}]}}).ok,false);
+assert.match(issuerTestResult({}).message,/has not reported/);
+assert.match((await testIssuerConnection('c','ClusterIssuer','x','',(async()=>new Response('',{status:404})) as any)).message,/not found/);
+console.log('Issuer Test Connection reads the saved issuer status: passed');

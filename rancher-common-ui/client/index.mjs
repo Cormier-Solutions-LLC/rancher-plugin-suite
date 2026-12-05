@@ -1,6 +1,14 @@
 // Consumer bridge only. Components, templates and styles live in the separately loaded UIPlugin.
 import { KEY, EVENT, NAME, compatible } from '../src/registry.mjs';
 export function runtime() { return globalThis[KEY]; }
+// Common.UI navigation sections. Rancher renders the groups; managers only name them.
+// Config holds remote connections and credentials; Administration holds Diagnostics and Logs.
+export const OPERATIONS_SECTION = 'Operations';
+export const CONFIG_SECTION = 'Config';
+export const ADMIN_SECTION = 'Administration';
+export const LOGS_PAGE = { id: 'logs', label: 'Logs', audience: 'admin' };
+// Rancher nests a group under its manager with `parent::child` group names.
+export const sectionGroup = (group, section) => section ? `${group}::${section}` : group;
 export function bindNavigation(prefix, getTones) {
   let observer;
   const connect=()=>{observer?.destroy();observer=runtime()?.observeNavigation?.(prefix,getTones);};
