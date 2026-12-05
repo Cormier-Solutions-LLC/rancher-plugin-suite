@@ -1,7 +1,7 @@
 <script lang="ts">
 import { defineComponent, h, ref, watch, cloneVNode, Fragment, Comment, isVNode, onMounted, onUpdated, onBeforeUnmount, nextTick } from 'vue';
 import HelpTip from './HelpTip.vue';
-// Common.UI 0.4.2 record-list rules: at most 25 rows per page, search across the whole
+// Common.UI 0.5.0 record-list rules: at most 25 rows per page, search across the whole
 // result set, row actions locked to the right, lockable columns at the left, bulk actions
 // in the grid header, and a grid that fills its container and scrolls inside itself.
 const MAX_PAGE=25,SEARCH_DELAY=300,LOCKS='rcui-grid-locks:';

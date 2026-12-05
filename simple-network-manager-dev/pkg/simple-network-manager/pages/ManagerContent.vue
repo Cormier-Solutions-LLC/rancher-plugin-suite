@@ -58,6 +58,8 @@ import { pendingCount } from '../data/pending-rollouts';
 import { certificateStatus } from '../config/certificate-status';
 import Diagnostics from './Diagnostics.vue';
 import Logs from './Logs.vue';
+import Tasks from './Tasks.vue';
+import { tasksRequested } from '../data/snapshot-tasks';
 const certificateInventory = inventoryDatasets['certificate-snapshot.json'];
 import { publications, type SavedPublication } from '../data/publications';
 import { portConfigurations } from '../data/port-presets';
@@ -150,6 +152,8 @@ refreshTimer = setInterval(() => {
 watch(() => props.section, () => { cancelRefresh(); });
 onBeforeUnmount(() => { if (refreshTimer) clearInterval(refreshTimer); cancelRefresh(); });
 
+// A task progress dialog's View Tasks opens Administration › Tasks.
+watch(tasksRequested, () => navigate('tasks'));
 function navigate(section: string) {
   requestEditorLeave(async () => {
     if (props.section === 'publish-service' && section !== 'publish-service') {
@@ -243,7 +247,7 @@ const lastHourErrors = computed(() => diagnosticRows.value.filter(row => context
 function openErrors() { diagnosticSeverity.value = 'ERROR'; diagnosticLookback.value = 1; navigate('diagnostics'); }
 const pending = computed(() => filtered.value.filter(route => route.tls === 'Issuance pending').length);
 const certificates = computed(() => filtered.value.filter(route => !!route.certificate && route.certificate !== 'None'));
-const titles: Record<string, string> = { overview: 'Routing Overview', 'issuer-profiles': 'TLS Issuer Profiles', 'port-configurations': 'Port Configurations', history: 'Snapshots', 'merge-snapshots': 'Merge Snapshots', 'snapshot-coverage':'Snapshot Coverage', 'pending-rollouts': 'Pending Rollouts', 'running-processes':'Running Processes', certificates: 'TLS & Certificates', diagnostics: 'Diagnostics', logs: 'Logs', settings: 'Settings', help:'Help' };
+const titles: Record<string, string> = { overview: 'Routing Overview', 'issuer-profiles': 'TLS Issuer Profiles', 'port-configurations': 'Port Configurations', history: 'Snapshots', 'merge-snapshots': 'Merge Snapshots', 'snapshot-coverage':'Snapshot Coverage', 'pending-rollouts': 'Pending Rollouts', 'running-processes':'Running Processes', certificates: 'TLS & Certificates', diagnostics: 'Diagnostics', logs: 'Logs', tasks: 'Tasks', settings: 'Settings', help:'Help' };
 const title = computed(() => props.section === 'publish-service' ? 'Connection editor' : titles[props.section] || 'Routing overview');
 const showInventory = computed(() => props.section === 'overview');
 const configurationNames = (ids: string[]) => ids.map(id => portConfigurations.find(config => config.id === id)?.name || 'Removed configuration').join(', ');
@@ -285,6 +289,7 @@ watch(() => props.section, () => { protocol.value = []; namespace.value = []; co
     <section v-else-if="section === 'settings'" class="panel"><DisplaySettings /></section>
     <section v-else-if="section === 'help'" class="panel"><Help @navigate="navigate" /></section>
     <section v-else-if="section === 'logs'" class="panel rcui-fill"><Logs /></section>
+    <section v-else-if="section === 'tasks'" class="panel rcui-fill"><Tasks /></section>
     <section v-else-if="section === 'diagnostics'" class="panel diagnostic-panel rcui-fill">
       <Diagnostics />
     </section>

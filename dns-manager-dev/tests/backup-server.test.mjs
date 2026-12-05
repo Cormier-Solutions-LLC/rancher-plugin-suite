@@ -47,7 +47,7 @@ test('backup server persists ZIP, merges items, enforces quota, and unlocks encr
     assert.equal((await api('snapshots/'+protectedFile.data.id)).status,422);
     assert.equal((await api('snapshots/'+protectedFile.data.id+'/unlock',{password:'incorrect'})).status,422);
     assert.equal((await api('snapshots/'+protectedFile.data.id+'/unlock',{password})).data.current.routeManifests[0].stringData.key,secret.stringData.key);
-    for(const name of await readdir(directory)){const stored=await readFile(resolve(directory,name));assert.ok(!stored.includes(Buffer.from(secret.stringData.key)),name+' disclosed a Secret');}
+    for(const entry of await readdir(directory,{withFileTypes:true,recursive:true})){if(!entry.isFile())continue;const stored=await readFile(resolve(entry.parentPath,entry.name));assert.ok(!stored.includes(Buffer.from(secret.stringData.key)),entry.name+' disclosed a Secret');}
     const storage=(await api('snapshot-storage')).data;assert.ok(storage.availableBytes<=1048576);if(storage.totalBytes!==undefined)assert.ok(storage.totalBytes<=1048576);assert.ok(storage.largestSnapshotBytes>0);
     await mkdir(resolve(directory,'credential-recovery'));await writeFile(resolve(directory,'credential-recovery','fixture-journal.json'),Buffer.alloc(8192));
     assert.equal((await api('snapshot-storage')).data.usedBytes,storage.usedBytes+8192);

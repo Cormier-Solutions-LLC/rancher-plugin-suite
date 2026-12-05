@@ -18,6 +18,7 @@ export const PAGES: ManagerPage[] = [
   { name: 'settings', label: 'Settings', section: 'Config' },
   { name: 'diagnostics', label: 'Diagnostics', section: 'Administration' },
   { name: 'logs', label: 'Logs', section: 'Administration' },
+  { name: 'tasks', label: 'Tasks', section: 'Administration' },
   { name: 'help', label: 'Help' }
 ];
 export const SECTIONS: Section[] = ['Operations', 'Config', 'Administration'];

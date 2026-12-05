@@ -50,7 +50,13 @@ for(const [folder,config] of [['dns-manager-dev','pkg/dns-manager/snapshot-featu
   const ids=[protectedSource.id,plain.id],passwords={[protectedSource.id]:password};
   assert.equal((await request('/api/snapshots/merge',{ids,priorityOrder:ids})).status,422);
   const mergedReply=await request('/api/snapshots/merge',{ids,priorityOrder:ids,passwords,password});assert.equal(mergedReply.status,201);const merged=await mergedReply.json();assert.deepEqual(merged.current.mergedFrom.sort(),ids.sort());
-  assert.equal((await request('/api/snapshots/delete',{ids,backupId:merged.id,merged:true,passwords,backupPassword:password})).status,200);
+  // Deletion runs as a background task: the request returns the task at once and the Tasks API reports progress.
+  const deleteReply=await request('/api/snapshots/delete',{ids,backupId:merged.id,merged:true,passwords,backupPassword:password});assert.equal(deleteReply.status,202);
+  let deleteTask=await deleteReply.json();assert.equal(deleteTask.total,2);assert.equal('items' in deleteTask,false);
+  for(let i=0;i<100&&!['succeeded','failed'].includes(deleteTask.status);i++){await new Promise(done=>setTimeout(done,20));deleteTask=await (await fetch(base+`/api/snapshot-tasks/${deleteTask.id}`)).json();}
+  assert.equal(deleteTask.status,'succeeded');assert.equal(deleteTask.done,2);
+  const taskPage=await (await fetch(base+'/api/snapshot-tasks?page=1&pageSize=25')).json();assert.ok(taskPage.rows.some(row=>row.id===deleteTask.id));assert.equal(taskPage.hasNext,false);
+  assert.deepEqual(await (await fetch(base+'/api/snapshot-tasks/summary')).json(),{running:0,failed:0});
   assert.equal((await fetch(base+`/api/snapshots/${plain.id}`)).status,404);
   const schedule={enabled:true,interval:1,unit:'days',current};assert.equal((await request('/api/snapshot-schedule',schedule,'PUT')).status,200);
   const runReply=await request('/api/snapshot-schedule/run',{current:{...current,routeManifests:[secret]},password});assert.equal(runReply.status,201);
