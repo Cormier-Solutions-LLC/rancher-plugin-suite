@@ -16,14 +16,14 @@ Managers require a stable **1.x version / API 1**, enabled and successfully load
 
 Compatible releases keep the exported component names, attributes/events/slots, and DOM helper contracts. Overview and detail have both stacked and master/detail variants; flow has boxed and inline variants. Changes to these contracts require a coordinated manager migration and a new API/major version. Native mode inherits Rancher's theme and chrome; standalone previews use the same common presentation with isolated data.
 
-## Common.UI 0.4.0 standards (runtime 1.1.0)
+## Common.UI 0.4.2 standards (runtime 1.1.0)
 
 Runtime 1.1.0 stays on API 1; existing attributes, events and slots are unchanged and the additions are optional.
 
 - **DataGrid** pages at most 25 rows with a pager, searches the whole result set (row text plus an optional `data-search` attribute), locks the selection column and first data column at the left (`data-pin="start"` pins more; users lock others from the header and the choice is kept in `localStorage`), keeps the Actions column (`actions-column` or an `Actions` header) locked at the right, and fills its container with an inner scroll area. Bulk actions go in the `#bulk` slot with `selected-count` and `@clear-selection`; grid-level buttons go in `#toolbar`. Props: `caption`, `page-size` (capped at 25), `searchable`, `compact` (detail/review grids hide search and pager while one page fits), `paginate` (off only while reordering), `pin-first`, `lockable`. A new search or sort clears the selection.
 - **decorateTables** gives imperative tables the same 25-row paging, left/right locking and inner scroll.
 - **LogViewer** is the admin Logs page: searchable, paged log and audit events with level filter, group by level/source/actor, newest first, and a details dialog. It redacts secret-looking keys and values.
-- **Tokens**: `src/common-ui-tokens.css` is generated from `@cormier-solutions-llc/ui-tokens` 0.4.0 by `node scripts/sync-tokens.mjs [path/to/ui-tokens/dist/tokens.mjs]`. Its values are fallbacks behind Rancher's theme variables, so native pages keep Rancher theming and standalone previews use the Common.UI palette. The package is on GitHub Packages, so it is not an install-time dependency.
+- **Tokens**: `src/common-ui-tokens.css` is generated from `@cormier-solutions-llc/ui-tokens` 0.4.2 by `node scripts/sync-tokens.mjs [path/to/ui-tokens/dist/tokens.mjs]`. Its values are fallbacks behind Rancher's theme variables, so native pages keep Rancher theming and standalone previews use the Common.UI palette. The package is on GitHub Packages, so it is not an install-time dependency.
 - The client bridge exports `CONFIG_SECTION`, `ADMIN_SECTION`, `OPERATIONS_SECTION`, `LOGS_PAGE` and `sectionGroup(group, section)` for Rancher `group::Section` navigation groups.
 
 ## Publish and install
