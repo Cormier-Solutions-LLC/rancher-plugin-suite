@@ -356,7 +356,7 @@ li.nav-type.rcui-nav-before{border-top:1px solid var(--border,#344354);padding-t
 #dns-manager-interface #dm-zone-navigation .dm-nav{height:auto!important;min-height:33px}
 #dns-manager-interface #dm-zone-navigation .dm-nav-label{padding-left:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rcui-surface .dm-count{width:auto!important}
-/* Common.UI 0.4.1 record lists: header (search, bulk actions, toolbar), body that scrolls inside the grid, footer pager. */
+/* Common.UI 0.4.2 record lists: header (search, bulk actions, toolbar), body that scrolls inside the grid, footer pager. */
 .rcui-grid-frame{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;max-height:100%;gap:var(--rcui-space-2,8px)}
 .rcui-grid-header{display:flex;align-items:center;flex-wrap:wrap;gap:var(--rcui-space-2,8px);flex-shrink:0}
 .rcui-grid-search{flex:1 1 16rem;min-width:0;max-width:28rem}

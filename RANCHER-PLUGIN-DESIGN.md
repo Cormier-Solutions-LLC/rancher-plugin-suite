@@ -66,7 +66,7 @@ standalone approximation does not establish installed compatibility.
   Overview and reveals the group, including when another child is active; keep
   disclosure controls distinct from route labels and follow native menu behavior.
 - Make Overview the default page and clearly indicate the active page.
-- Navigation follows Common.UI 0.4.1 grouping inside the manager's Rancher group:
+- Navigation follows Common.UI 0.4.2 grouping inside the manager's Rancher group:
   inventory pages first, then sub-groups **Operations** (Pending Rollouts, Running
   Processes, Snapshots), **Config** (pages that hold remote connections or credentials,
   such as DNS sources and certificate issuers, plus Settings) and **Administration**
@@ -243,7 +243,7 @@ behavior take precedence. Do not copy the standalone fake Rancher sidebar into t
 
 ## 4. Inventory, search, filters, and tables
 
-- Every grid is the common `DataGrid` (Common.UI 0.4.1 record-list rules): at most
+- Every grid is the common `DataGrid` (Common.UI 0.4.2 record-list rules): at most
   25 rows per page with a pager (server/API paging where the source allows it),
   search across the whole result set (the page's own Find box may provide it),
   row actions as icon buttons in a column locked to the right, the record name and
@@ -253,7 +253,7 @@ behavior take precedence. Do not copy the standalone fake Rancher sidebar into t
   search and pager while everything fits on one page. Imperative tables get the same
   paging and locking from the runtime's `decorateTables`.
 - Shared colours and spacing come from Common.UI tokens (`@cormier-solutions-llc/ui-tokens`
-  0.4.1) as fallbacks behind Rancher's theme variables, so Rancher theming still wins.
+  0.4.2) as fallbacks behind Rancher's theme variables, so Rancher theming still wins.
 - Use automatic grid column widths. Only actual selection columns use narrow fixed widths;
   text columns must not inherit those widths. Align text and its header left, numeric values
   and their headers right. Counts, priority, TTL, and sizes use numeric sorting/alignment.
