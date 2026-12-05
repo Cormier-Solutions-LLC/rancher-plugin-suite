@@ -4,12 +4,12 @@ export const routeName = section => `c-cluster-explorer-dns-manager-${section}`;
 export const pages = [
   ['overview','Overview'],['sources','Sources'],['zones','Zones'],['instances','Instances'],
   ['pending','Pending Rollouts'],['processes','Running Processes'],
-  ['snapshots','Snapshots'],['diagnostics','Diagnostics'],['logs','Logs'],['settings','Settings'],['help','Help']
+  ['snapshots','Snapshots'],['diagnostics','Diagnostics'],['logs','Logs'],['tasks','Tasks'],['settings','Settings'],['help','Help']
 ];
 // Common.UI navigation grouping. Sources hold DNS server endpoints and credential references,
 // so they live in Config with Settings; Diagnostics and Logs are Administration. Help stays last.
 export const SECTIONS = ['Operations','Config','Administration'];
-export const pageSection = {pending:'Operations',processes:'Operations',snapshots:'Operations',sources:'Config',settings:'Config',diagnostics:'Administration',logs:'Administration'};
+export const pageSection = {pending:'Operations',processes:'Operations',snapshots:'Operations',sources:'Config',settings:'Config',diagnostics:'Administration',logs:'Administration',tasks:'Administration'};
 // Populated by observations; sample zone names must never become native cluster inventory.
 export const navigationState = reactive({ zones: [], counts: {}, phase:'idle', failures:{}, tones:{} });
 export function routeFor(section, cluster) {

@@ -15,7 +15,7 @@ export function init(plugin, store) {
   // Group labels are literal UI names rather than untranslated internal keys.
   store.commit('type-map/labelGroup',{group:GROUP,label:'DNS Manager'});
   watch(navigationState, state=>{
-    for(const [id,label] of pages) virtualType({name:`dns-manager-${id}`,label,namespaced:false,weight:id==='help'?-100:100-pages.findIndex(p=>p[0]===id),count:['help','settings','logs'].includes(id)?undefined:state.counts[id],route:{name:routeName(id),params:{product:'explorer'}}});
+    for(const [id,label] of pages) virtualType({name:`dns-manager-${id}`,label,namespaced:false,weight:id==='help'?-100:100-pages.findIndex(p=>p[0]===id),count:['help','settings','logs','tasks'].includes(id)?undefined:state.counts[id],route:{name:routeName(id),params:{product:'explorer'}}});
     for(const [index,zone] of state.zones.entries())virtualType({name:`dns-manager-zone-${zone.id}`,label:zone.name,namespaced:false,count:zone.recordCount,weight:98-(index+1)/1000000,route:{name:routeName('zone'),params:{product:'explorer',zone:zone.id}}});
     // Zone entries follow Zones directly; no collapsible subgroup.
     basicType(state.zones.map(z=>`dns-manager-zone-${z.id}`),GROUP);

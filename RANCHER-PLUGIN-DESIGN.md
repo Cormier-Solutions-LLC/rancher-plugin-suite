@@ -66,11 +66,11 @@ standalone approximation does not establish installed compatibility.
   Overview and reveals the group, including when another child is active; keep
   disclosure controls distinct from route labels and follow native menu behavior.
 - Make Overview the default page and clearly indicate the active page.
-- Navigation follows Common.UI 0.4.2 grouping inside the manager's Rancher group:
+- Navigation follows Common.UI 0.5.0 grouping inside the manager's Rancher group:
   inventory pages first, then sub-groups **Operations** (Pending Rollouts, Running
   Processes, Snapshots), **Config** (pages that hold remote connections or credentials,
   such as DNS sources and certificate issuers, plus Settings) and **Administration**
-  (Diagnostics, Logs), then Help. Rancher renders the groups (`group::Section`
+  (Diagnostics, Logs, Tasks), then Help. Rancher renders the groups (`group::Section`
   through `basicType`); managers never draw their own sidebar. Inventory pages and
   their dynamic resource entries precede the shared groups. These common pages are specified here.
 - Config pages offer Save and **Test Connection** wherever a real check of the saved
@@ -243,7 +243,7 @@ behavior take precedence. Do not copy the standalone fake Rancher sidebar into t
 
 ## 4. Inventory, search, filters, and tables
 
-- Every grid is the common `DataGrid` (Common.UI 0.4.2 record-list rules): at most
+- Every grid is the common `DataGrid` (Common.UI 0.5.0 record-list rules): at most
   25 rows per page with a pager (server/API paging where the source allows it),
   search across the whole result set (the page's own Find box may provide it),
   row actions as icon buttons in a column locked to the right, the record name and
@@ -253,7 +253,19 @@ behavior take precedence. Do not copy the standalone fake Rancher sidebar into t
   search and pager while everything fits on one page. Imperative tables get the same
   paging and locking from the runtime's `decorateTables`.
 - Shared colours and spacing come from Common.UI tokens (`@cormier-solutions-llc/ui-tokens`
-  0.4.2) as fallbacks behind Rancher's theme variables, so Rancher theming still wins.
+  0.5.0) as fallbacks behind Rancher's theme variables, so Rancher theming still wins.
+- Bulk actions that work on the manager's own backend run there as background tasks
+  (Common.UI 0.5.0): the request returns the task at once, the shared `TaskDialog` shows
+  its progress, and closing it or leaving the page never stops it. The snapshot service
+  keeps tasks under `<SNAPSHOT_DIR>/.tasks` (ids, counts and short reasons only) and
+  resumes unfinished ones after a restart; Administration › Tasks lists them with the
+  shared `TaskList`, and finished tasks are deleted after 30 days unless changed there.
+  Bulk actions that only stage local drafts (queue deletions, remove proposals) finish
+  at once and need no task; applying rollouts already runs through Running Processes.
+- Small actions that ask for input open in the shared `FormDialog`. Full resource
+  editors stay pages with the unsaved-change guard described in section 6.
+- Side-by-side panels (`.rcui-panels`, `.rcui-panels--aside`, and the master/detail
+  Overview) share the remaining height and scroll each panel on its own.
 - Use automatic grid column widths. Only actual selection columns use narrow fixed widths;
   text columns must not inherit those widths. Align text and its header left, numeric values
   and their headers right. Counts, priority, TTL, and sizes use numeric sorting/alignment.

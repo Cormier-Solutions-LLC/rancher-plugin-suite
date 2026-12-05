@@ -96,6 +96,22 @@ test('DataGrid: 25-row pages, whole-set search, locked columns, right-locked act
   const rowSearch=document.querySelector('tbody tr:last-child').getAttribute('data-search');
   assert.match(rowSearch,/route web/,'details are searchable');assert.doesNotMatch(rowSearch,/abc|hunter2/,'secret details never reach the page');
   logs.unmount();
+  // Background tasks: the list pages on the server, 25 at a time, newest first by default.
+  const {TaskList,TaskProgress,TaskTray}=api.getComponents(Vue);const queries=[];
+  const taskRows=page=>Array.from({length:page===1?25:3},(_,i)=>({id:`t${page}-${i}`,label:`Delete snapshot ${page}-${i}`,status:i===0?'failed':'succeeded',total:2,done:2,failed:i===0?1:0,createdAt:'2026-12-01T10:00:00Z',error:i===0?'1 of 2 failed: Not found.':undefined}));
+  const tasks=Vue.createApp({render:()=>Vue.h(TaskList,{load:async query=>{queries.push(query);return {rows:taskRows(query.page),hasNext:query.page===1,total:28};}})});
+  tasks.mount('#app');await new Promise(done=>setTimeout(done,0));await Vue.nextTick();
+  assert.deepEqual(queries[0],{page:1,pageSize:25,filter:'',sort:''},'server grid contract: one-based page, 25 rows, filter, sort');
+  assert.equal(bodyRows().length,25);assert.match(document.body.textContent,/1 of 2 failed: Not found\./,'failure reason shown');
+  assert.match(document.querySelector('.rcui-task-legend').textContent,/Queued.*Running.*Succeeded.*Failed.*Cancelled/,'status key above the list');
+  [...document.querySelectorAll('.rcui-pager button')].find(b=>b.textContent==='Next').click();await new Promise(done=>setTimeout(done,0));await Vue.nextTick();
+  assert.equal(queries.at(-1).page,2);assert.equal(bodyRows().length,3);
+  tasks.unmount();
+  const progress=Vue.createApp({render:()=>[Vue.h(TaskProgress,{task:{id:'p',label:'Delete 40 snapshots',status:'running',total:40,done:12,failed:2}}),Vue.h(TaskTray,{running:1,failed:3})]});
+  progress.mount('#app');await Vue.nextTick();
+  assert.match(document.querySelector('.rcui-task-counts').textContent,/12 of 40 done · 2 failed/);
+  assert.equal(document.querySelector('.rcui-task-tray-badge').textContent,'3','failed tasks show as a red badge');
+  progress.unmount();
   document.body.innerHTML=`<div id="c"><div class="dm-table-wrap">${api.tableMarkup(['Name','Actions'],Array.from({length:40},(_,i)=>`<tr><td>z${i}</td><td>x</td></tr>`).join(''))}</div></div>`;
   const content=document.getElementById('c');api.decorateTables(content);await new Promise(done=>setTimeout(done,0));
   assert.equal([...content.querySelectorAll('tbody tr')].filter(r=>!r.hidden).length,25,'imperative tables page at 25');

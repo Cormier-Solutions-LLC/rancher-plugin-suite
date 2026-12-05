@@ -5,6 +5,7 @@ import {authorizeSnapshot, isSnapshotApi} from '../../live-management/snapshot-a
 import { estimateSnapshotStorage } from '../pkg/dns-manager/snapshot-feature/config/storage-estimate.mjs';
 import { secretBackupStatus } from '../pkg/dns-manager/snapshot-feature/config/snapshot-secrets.mjs';
 import http from 'node:http';
+import {createTaskStore, taskRoute} from '../../live-management/snapshot-tasks.mjs';
 import {scheduleSecretStore, validSchedulePassword} from '../../preview-data/schedule-secrets.mjs';
 import {freshDnsSnapshot} from '../../preview-data/fresh-dns-source.mjs';
 import {captureDnsForRancher} from '../../live-management/rancher-dns-capture.mjs';
@@ -221,6 +222,10 @@ async function listSnapshots(session) {
   return list.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
 }
 async function removeSnapshots(ids){for(const id of ids){if(!validId(id))throw new Error('Invalid snapshot reference.');for(const extension of ['meta.json','zip','json','yaml'])try{await unlink(resolve(snapshotRoot,`${id}.${extension}`));}catch(error){if(error.code!=='ENOENT')throw error;}}}
+// Bulk snapshot deletion runs as a background task (Common.UI 0.5.0): the request returns the task at once.
+const tasks=createTaskStore({root:snapshotRoot,handlers:{'snapshots.delete':id=>removeSnapshots([id])}});
+await tasks.init();
+async function readSmallJson(req){if(!req.headers['content-type']?.startsWith('application/json'))throw Object.assign(new Error('Use JSON.'),{status:415});let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>4096)throw Object.assign(new Error('Request too large.'),{status:413});chunks.push(chunk);}try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error('Invalid JSON.'),{status:400});}}
 async function loadSnapshot(id, password = '') {
   if (!validId(id)) throw new Error('Invalid snapshot reference.');
   try {
@@ -283,6 +288,7 @@ http.createServer(async (req, res) => {
     const snapshotSession = isSnapshotApi(url.pathname) && !previewMode
       ? await authorizeSnapshot({headers: req.headers, method: req.method, manager: 'dns', stateName: process.env.SNAPSHOT_DNS_STATE_CONFIGMAP})
       : null;
+    if (await taskRoute({store:tasks,url,method:req.method,owner:previewMode?null:snapshotSession?.userId??'',readJson:()=>readSmallJson(req),send:(status,body)=>send(res,status,body)})) return;
     if (url.pathname === '/api/snapshot-storage' && req.method === 'GET') {
       const [space,records]=await Promise.all([statfs(await realpath(snapshotRoot)),listSnapshots(snapshotSession)]);
       const mockCapacity=!Number(process.env.SNAPSHOT_STORAGE_LIMIT_BYTES)&&previewMode;
@@ -395,7 +401,7 @@ http.createServer(async (req, res) => {
       if(age<0||age>86400000)return send(res,400,{error:'Recovery snapshot must be less than 24 hours old.'});
       if(input.merged&&backup.current?.mergeOmittedItems)return send(res,400,{error:'Keep originals when the merged snapshot excludes items.'});
       if(input.merged&&input.ids.some(id=>!backup.current?.mergedFrom?.includes(id)))return send(res,400,{error:'Merged snapshot does not include the selected originals.'});
-      await removeSnapshots(input.ids);return send(res,200,{deleted:input.ids.length});
+      return send(res,202,await tasks.start({kind:'snapshots.delete',label:`Delete ${input.ids.length} ${input.ids.length===1?'snapshot':'snapshots'}`,owner:snapshotSession?.userId,items:input.ids}));
     }
     const unlock = url.pathname.match(/^\/api\/snapshots\/([^/]+)\/unlock$/);
     if (unlock && req.method === 'POST') {

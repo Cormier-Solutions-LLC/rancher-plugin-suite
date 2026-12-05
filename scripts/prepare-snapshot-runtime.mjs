@@ -17,6 +17,7 @@ copy('live-management/dns-navigation.mjs','live-management/dns-navigation.mjs');
 copy('live-management/dns-credentials.mjs','live-management/dns-credentials.mjs');
 copy('live-management/rancher-recovery-session.mjs','live-management/rancher-recovery-session.mjs');
 copy('live-management/snapshot-access.mjs','live-management/snapshot-access.mjs');
+copy('live-management/snapshot-tasks.mjs','live-management/snapshot-tasks.mjs');
 copy('live-management/dns-bridge-snapshot.mjs','live-management/dns-bridge-snapshot.mjs');
 copy('live-management/rancher-dns-capture.mjs','live-management/rancher-dns-capture.mjs');
 copy('live-management/rancher-dns-source-test.mjs','live-management/rancher-dns-source-test.mjs');

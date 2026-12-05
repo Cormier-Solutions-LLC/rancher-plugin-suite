@@ -7,10 +7,13 @@ import MergeSnapshots from './MergeSnapshots.vue';
 
 import { configureSnapshotAdapter,captureScheduleSource } from '../data/snapshot-schedule';
 import { mergeRequested } from '../data/merge-session';
+import { tasksRequested } from '../data/snapshot-tasks';
 const props=defineProps<{capture:()=>any;restore:(change:any)=>void;matches:(namespace?:string)=>boolean;view?:string}>();
 configureSnapshotAdapter(props);const emit=defineEmits(['navigate']);
 const merging=ref(false);
 watch(mergeRequested,()=>{merging.value=true});
+// A task progress dialog's View Tasks opens Administration › Tasks.
+watch(tasksRequested,()=>emit('navigate','tasks'));
 </script>
 <template><div class="dm-snapshot-feature"><Coverage v-if="view==='coverage'" @navigate="emit('navigate',$event)"/><MergeSnapshots v-else-if="merging" @navigate="merging=false"/><History v-else/></div></template>
 <style>

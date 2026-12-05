@@ -7,6 +7,9 @@ export const OPERATIONS_SECTION = 'Operations';
 export const CONFIG_SECTION = 'Config';
 export const ADMIN_SECTION = 'Administration';
 export const LOGS_PAGE = { id: 'logs', label: 'Logs', audience: 'admin' };
+// Common.UI 0.5.0 background tasks: the Tasks page and how long finished tasks are kept by default.
+export const TASKS_PAGE = { id: 'tasks', label: 'Tasks', audience: 'member' };
+export const TASK_RETENTION_DAYS = 30;
 // Rancher nests a group under its manager with `parent::child` group names.
 export const sectionGroup = (group, section) => section ? `${group}::${section}` : group;
 export function bindNavigation(prefix, getTones) {

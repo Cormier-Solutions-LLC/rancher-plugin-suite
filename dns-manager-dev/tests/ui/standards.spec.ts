@@ -23,7 +23,7 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
     // Zones stay in the manager group; only Operations, Config and Administration are Common.UI sub-groups.
     expect(basicType.mock.calls.every(([,group])=>group===GROUP||[`${GROUP}::Operations`,`${GROUP}::Config`,`${GROUP}::Administration`].includes(group))).toBe(true);
     expect(basicType).toHaveBeenCalledWith(['dns-manager-sources','dns-manager-settings'],`${GROUP}::Config`);
-    expect(basicType).toHaveBeenCalledWith(['dns-manager-diagnostics','dns-manager-logs'],`${GROUP}::Administration`);
+    expect(basicType).toHaveBeenCalledWith(['dns-manager-diagnostics','dns-manager-logs','dns-manager-tasks'],`${GROUP}::Administration`);
     const zone=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-zone-test-zone')![0];
     const zones=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-zones')![0];
     const pending=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-pending')![0];
@@ -62,6 +62,18 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
     expect(app.root.querySelector('[aria-label="Page help"]')?.hasAttribute('hidden')).toBe(page==='help');
     if(['settings','help'].includes(page)) expect(app.root.querySelector('#dm-actions .dm-count')).toBeNull();
   });
+  it('Administration › Tasks lists background tasks from the snapshot service, paged by the server',async()=>{
+    const calls:string[]=[];const original=globalThis.fetch;
+    globalThis.fetch=(async(url:string)=>{calls.push(String(url));const body=String(url).includes('/settings')?{retentionDays:14}:{rows:[{id:'00000000-0000-4000-8000-000000000001',label:'Delete 2 snapshots',status:'failed',total:2,done:2,failed:1,createdAt:new Date().toISOString(),error:'1 of 2 failed: Snapshot not found.'}],hasNext:false,total:1};return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});}) as any;
+    try{
+      const app=await renderManager('tasks');
+      for(let i=0;i<5;i++)await new Promise(done=>setTimeout(done,0));
+      const tasks=app.root.querySelector('#dm-tasks-root .rcui-task-list') as HTMLElement;
+      expect(tasks).toBeTruthy();expect(tasks.textContent).toContain('1 of 2 failed: Snapshot not found.');expect(tasks.textContent).toContain('kept for 14 days');
+      expect(calls.some(url=>/\/api\/snapshot-tasks\?page=1&pageSize=25/.test(url))).toBe(true);
+      expect(app.root.querySelector('[data-page="tasks"][aria-current="page"]')).toBeTruthy();
+    }finally{globalThis.fetch=original;}
+  });
   it('Administration › Logs is a searchable, paged LogViewer that never shows secret values',async()=>{
     const now=new Date().toISOString();
     const app=await renderManager('logs',{}, {logs:[{severity:'Error',at:now,component:'Browser UI',message:'Source test failed password=hunter2'},{severity:'Info',at:now,component:'Browser UI',message:'Refreshed'}]});
@@ -73,7 +85,7 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
   });
   it('common pages end in the required order; editors stay out of sidebar', async () => {
     const app=await renderManager(); const labels=[...app.root.querySelectorAll('#dm-navigation > [data-page]')].map(e=>e.getAttribute('data-page'));
-    expect(labels.slice(-8)).toEqual(['pending','processes','snapshots','sources','settings','diagnostics','logs','help']);
+    expect(labels.slice(-9)).toEqual(['pending','processes','snapshots','sources','settings','diagnostics','logs','tasks','help']);
     expect([...app.root.querySelectorAll('#dm-navigation .dm-nav-section')].map(e=>e.textContent)).toEqual(['Operations','Config','Administration']);
     expect(app.root.querySelector('#dm-navigation [data-page="source:new"]')).toBeNull();
   });
