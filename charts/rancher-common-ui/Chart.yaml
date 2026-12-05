@@ -2,8 +2,8 @@ apiVersion: v2
 name: rancher-common-ui
 description: Independently released shared presentation runtime for Rancher manager extensions
 type: application
-version: 1.0.2
-appVersion: "1.0.2"
+version: 1.1.0
+appVersion: "1.1.0"
 annotations:
   catalog.cattle.io/display-name: Common Manager UI
   catalog.cattle.io/namespace: cattle-ui-plugin-system

@@ -40,9 +40,13 @@ validation replaces a working draft with the valid pending proposal; starting a
 new item must not overwrite another saved working draft.
 
 
-- Required inventory pages: Overview, TLS & Certificates, TLS Issuer Profiles,
-  Port Configurations, followed by the shared Pending Rollouts, Running Processes,
-  Snapshots, Diagnostics, Settings, Help ending. Older preview menu order is evidence,
+- Required inventory pages: Overview, TLS & Certificates, Port Configurations, followed
+  by the shared Operations (Pending Rollouts, Running Processes, Snapshots), Config
+  (TLS Issuer Profiles, Settings) and Administration (Diagnostics, Logs) groups, then Help.
+  Issuer profiles hold ACME accounts and DNS-01 credential references, so they are Config;
+  their editor offers Save Draft and Test Connection, which reads cert-manager's Ready
+  condition for the saved issuer (a real ACME registration check) and is disabled in the
+  preview or before the issuer is saved. Older preview menu order is evidence,
   not an exception to the shared navigation contract.
 - Connection Editor is hidden from the sidebar. Route Map, Routes, and Services & Destinations
   were removed as separate pages.

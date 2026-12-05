@@ -66,9 +66,20 @@ standalone approximation does not establish installed compatibility.
   Overview and reveals the group, including when another child is active; keep
   disclosure controls distinct from route labels and follow native menu behavior.
 - Make Overview the default page and clearly indicate the active page.
-- Every manager ends with Pending Rollouts, Running Processes, Snapshots,
-  Diagnostics, Settings, Help, in that order. Inventory pages and their dynamic
-  resource entries precede this shared group. These common pages are specified here.
+- Navigation follows Common.UI 0.4.0 grouping inside the manager's Rancher group:
+  inventory pages first, then sub-groups **Operations** (Pending Rollouts, Running
+  Processes, Snapshots), **Config** (pages that hold remote connections or credentials,
+  such as DNS sources and certificate issuers, plus Settings) and **Administration**
+  (Diagnostics, Logs), then Help. Rancher renders the groups (`group::Section`
+  through `basicType`); managers never draw their own sidebar. Inventory pages and
+  their dynamic resource entries precede the shared groups. These common pages are specified here.
+- Config pages offer Save and **Test Connection** wherever a real check of the saved
+  values is possible; otherwise Test Connection is disabled with the reason. Secret
+  values are never displayed again; pages show Secret references only.
+- **Logs** (Administration) uses the common `LogViewer`: a searchable, paged grid of
+  log and audit events built from data the manager already holds (Diagnostics,
+  Running Processes, snapshot/rollout history). It never shows secrets, tokens,
+  credentials or request bodies.
 - Prefer useful flat inventory pages; use nested expandable resource groups where
   relevant. Avoid redundant inventories. Create/Edit routes remain hidden from the
   sidebar and are reached through contextual actions.
@@ -138,8 +149,9 @@ standalone approximation does not establish installed compatibility.
   share width/height, padding, icon sizing, and alignment. Do not duplicate the page title
   inside its panel; retain distinct section headings where they communicate a separate subject.
 - Top-right actions that operate without a grid selection may appear whenever
-  applicable. Any action that requires selected grid items stays hidden until
-  items are explicitly selected; hide it again immediately when selection is cleared.
+  applicable. Any action that requires selected grid items lives in the **grid
+  header** (Common.UI bulk actions: selected count, the actions and Clear), stays
+  hidden until items are explicitly selected, and hides again immediately when selection is cleared.
   This applies to Reorder, Delete, and every other selection-dependent operation,
   including applicable Merge, Apply, Reconfigure, Rescan, or Snapshot actions.
   Do not show a disabled button merely because no items are selected. Once items
@@ -231,6 +243,17 @@ behavior take precedence. Do not copy the standalone fake Rancher sidebar into t
 
 ## 4. Inventory, search, filters, and tables
 
+- Every grid is the common `DataGrid` (Common.UI 0.4.0 record-list rules): at most
+  25 rows per page with a pager (server/API paging where the source allows it),
+  search across the whole result set (the page's own Find box may provide it),
+  row actions as icon buttons in a column locked to the right, the record name and
+  selection locked at the left with user-lockable columns remembered per browser,
+  bulk actions in the grid header, and a grid that fills the available height and
+  scrolls inside itself. Embedded detail/review grids use `compact`, which hides the
+  search and pager while everything fits on one page. Imperative tables get the same
+  paging and locking from the runtime's `decorateTables`.
+- Shared colours and spacing come from Common.UI tokens (`@cormier-solutions-llc/ui-tokens`
+  0.4.0) as fallbacks behind Rancher's theme variables, so Rancher theming still wins.
 - Use automatic grid column widths. Only actual selection columns use narrow fixed widths;
   text columns must not inherit those widths. Align text and its header left, numeric values
   and their headers right. Counts, priority, TTL, and sizes use numeric sorting/alignment.
@@ -300,7 +323,7 @@ This is a shared requirement for every plugin whenever a collection has a config
 rank, priority, or manual order. Each application must explain what that order controls;
 display/navigation order must not silently become service execution or DNS lookup order.
 
-- Put **Reorder** in the top-right page action area when manual ranking is supported
+- Put **Reorder** with the grid header's bulk actions when manual ranking is supported (its Cancel/Save stay in the top-right page action area)
   and grid items are selected, following the shared selection-dependent visibility
   rule. Delete follows the same rule; Create remains independent of selection.
 - Normal mode shows row selection checkboxes; Reorder appears only with an explicit
@@ -856,8 +879,10 @@ Use this as an acceptance checklist, not a claim that the current previews satis
 - [ ] Shared heading/actions/help, viewport layout, internal scrolling, and responsive behavior work.
 - [ ] Grids sort correctly, retain empty headers, and keep expanded rows with their parent.
 - [ ] Filters/search/grouping honor scope; icon actions do not accidentally toggle rows.
-- [ ] Top-right selection-dependent actions, including Reorder/Delete, are hidden
-  without explicit grid selection and disappear when selection is cleared.
+- [ ] Selection-dependent actions, including Reorder/Delete, sit in the grid header,
+  are hidden without explicit grid selection and disappear when selection is cleared.
+- [ ] Grids page at 25 rows, search the whole set, lock name/actions, and scroll inside themselves.
+- [ ] Remote connections are in Config with Save/Test Connection; Administration has a Logs page.
 - [ ] Ranked collections use the shared top-right Reorder/Cancel/dirty-only Save flow;
   order persistence, conflict detection, snapshot recovery, and related navigation are verified.
 - [ ] Keyboard navigation, labels, focus, dialogs, and non-color status descriptions are usable.

@@ -32,20 +32,29 @@ form, table, action, refresh, draft, and snapshot patterns.
 ```text
 DNS Manager
 ├── Overview
-├── Sources
 ├── Zones
 │   ├── <first zone in saved priority order>
 │   ├── <second zone in saved priority order>
 │   └── ...one menu item per existing accessible zone
-├── Pending Rollouts
-├── Running Processes
-├── Snapshots
-├── Diagnostics
-├── Settings
+├── Instances
+├── Operations
+│   ├── Pending Rollouts
+│   ├── Running Processes
+│   └── Snapshots
+├── Config
+│   ├── Sources
+│   └── Settings
+├── Administration
+│   ├── Diagnostics
+│   └── Logs
 └── Help
 ```
 
-Overview, Sources, and Zones are fixed navigation items in that order. Individual
+Overview and Zones are fixed inventory items in that order. Sources hold DNS server
+endpoints and credential references, so they live in the Common.UI **Config** group
+with Settings; the Sources editor keeps Save Draft and Test Connection and shows
+Secret references, never values. **Logs** (Administration) is the shared LogViewer over
+browser events, Running Processes and stored snapshots. Individual
 zones form an expandable group beneath Zones, in saved priority order. Clicking the manager header
 opens Overview. The earlier top-level Configuration page is superseded by this revision.
 Create Source and Edit Source have routes but are hidden from the sidebar.

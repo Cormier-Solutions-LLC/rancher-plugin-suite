@@ -20,7 +20,10 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
     scope.run(()=>initProduct({DSL:()=>({virtualType,basicType,weightGroup:vi.fn(),setGroupDefaultType:vi.fn()}),addUninstallHook:(hook:Function)=>hooks.push(hook)},{commit:vi.fn()}));
     navigationState.zones=[{id:'test-zone',name:'Test Zone',recordCount:3}];navigationState.counts={zones:1,snapshots:2};await nextTick();
     expect(basicType).toHaveBeenCalledWith(['dns-manager-zone-test-zone'],GROUP);
-    expect(basicType.mock.calls.every(([,group])=>group===GROUP)).toBe(true);
+    // Zones stay in the manager group; only Operations, Config and Administration are Common.UI sub-groups.
+    expect(basicType.mock.calls.every(([,group])=>group===GROUP||[`${GROUP}::Operations`,`${GROUP}::Config`,`${GROUP}::Administration`].includes(group))).toBe(true);
+    expect(basicType).toHaveBeenCalledWith(['dns-manager-sources','dns-manager-settings'],`${GROUP}::Config`);
+    expect(basicType).toHaveBeenCalledWith(['dns-manager-diagnostics','dns-manager-logs'],`${GROUP}::Administration`);
     const zone=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-zone-test-zone')![0];
     const zones=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-zones')![0];
     const pending=virtualType.mock.calls.find(([type])=>type.name==='dns-manager-pending')![0];
@@ -34,7 +37,8 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
     expect(app.root.querySelector('#dm-zone-navigation [data-page="zone:io"]')).toBeTruthy();
     const menu=app.root.querySelector('#dm-navigation')!;
     expect(menu.querySelector('[data-page="overview"]')?.nextElementSibling?.getAttribute('role')).toBe('separator');
-    expect(menu.querySelector('[data-page="pending"]')?.previousElementSibling?.getAttribute('role')).toBe('separator');
+    const operations=menu.querySelector('[data-page="pending"]')?.previousElementSibling;
+    expect(operations?.textContent).toBe('Operations');expect(operations?.previousElementSibling?.getAttribute('role')).toBe('separator');
   });
   it.each([['Error','error',1],['Warning','warning',1],['Info','success',0]])('Diagnostics reflects %s in the last 24 hours, independent of unavailable inventory',async(severity,tone,count)=>{
     const now=Date.now();const app=await renderManager('diagnostics',{}, {logs:[{id:'backend-unavailable',severity:'Info',at:new Date(now).toISOString(),message:'Existing backend notice'},{severity,at:new Date(now).toISOString(),message:'Recent test incident'}, {severity:'Error',at:new Date(now-86400001).toISOString(),message:'Old'}, {severity:'Error',at:new Date(now+86400000).toISOString(),message:'Future'}]});
@@ -58,9 +62,19 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
     expect(app.root.querySelector('[aria-label="Page help"]')?.hasAttribute('hidden')).toBe(page==='help');
     if(['settings','help'].includes(page)) expect(app.root.querySelector('#dm-actions .dm-count')).toBeNull();
   });
+  it('Administration › Logs is a searchable, paged LogViewer that never shows secret values',async()=>{
+    const now=new Date().toISOString();
+    const app=await renderManager('logs',{}, {logs:[{severity:'Error',at:now,component:'Browser UI',message:'Source test failed password=hunter2'},{severity:'Info',at:now,component:'Browser UI',message:'Refreshed'}]});
+    await new Promise(done=>setTimeout(done,0));
+    const logs=app.root.querySelector('#dm-logs-root .rcui-logs') as HTMLElement;
+    expect(logs).toBeTruthy();expect(logs.querySelector('.rcui-grid-footer')).toBeTruthy();
+    expect(logs.textContent).toContain('Source test failed');expect(logs.textContent).not.toContain('hunter2');
+    expect(app.root.querySelector('[data-page="logs"][aria-current="page"]')).toBeTruthy();
+  });
   it('common pages end in the required order; editors stay out of sidebar', async () => {
     const app=await renderManager(); const labels=[...app.root.querySelectorAll('#dm-navigation > [data-page]')].map(e=>e.getAttribute('data-page'));
-    expect(labels.slice(-6)).toEqual(['pending','processes','snapshots','diagnostics','settings','help']);
+    expect(labels.slice(-8)).toEqual(['pending','processes','snapshots','sources','settings','diagnostics','logs','help']);
+    expect([...app.root.querySelectorAll('#dm-navigation .dm-nav-section')].map(e=>e.textContent)).toEqual(['Operations','Config','Administration']);
     expect(app.root.querySelector('#dm-navigation [data-page="source:new"]')).toBeNull();
   });
   it.each([['source:new','Create Source','sources'],['source:edit','Edit Source','sources'],['zone:new','Create Zone','zones']])('%s selects its parent without exposing another menu entry',async(page,title,parent)=>{
@@ -88,13 +102,15 @@ describe('Shared page and navigation requirements (§2–3, §9)', () => {
 });
 
 describe('Selection, sorting and rank editing (§4)',()=>{
-  it.each(['sources','zones','zone:io'])('%s hides Delete without selection and reveals it only for selected rows',async(page)=>{
-    const app=await renderManager(page);expect(queryByRole(app.root.querySelector('#dm-actions') as HTMLElement,'button',{name:/Delete/})).toBeNull();
+  it.each(['sources','zones','zone:io'])('%s hides Delete without selection and reveals it in the grid header only for selected rows',async(page)=>{
+    const app=await renderManager(page);expect(queryByRole(app.root,'button',{name:/Delete/})).toBeNull();
     const input=app.root.querySelector('tbody input[data-select]') as HTMLInputElement;
     expect(input).toBeTruthy();fireEvent.click(input);
-    expect(getByRole(app.root.querySelector('#dm-actions') as HTMLElement,'button',{name:/Delete/})).toBeTruthy();
-    fireEvent.click(app.root.querySelector('tbody input[data-select]')!);
+    const bulk=app.root.querySelector('#dm-content .rcui-grid-bulk') as HTMLElement;
+    expect(getByRole(bulk,'button',{name:/Delete/})).toBeTruthy();expect(bulk.textContent).toMatch(/1 Selected.*Clear/);
     expect(queryByRole(app.root.querySelector('#dm-actions') as HTMLElement,'button',{name:/Delete/})).toBeNull();
+    fireEvent.click(app.root.querySelector('tbody input[data-select]')!);
+    expect(queryByRole(app.root,'button',{name:/Delete/})).toBeNull();
   });
   it('Reorder uses handles, dirty-only Save and Cancel without persisting the proposal',async()=>{
     const app=await renderManager('zones');const original=[...app.state().order];

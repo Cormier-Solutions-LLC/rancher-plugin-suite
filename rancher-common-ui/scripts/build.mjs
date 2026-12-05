@@ -12,7 +12,7 @@ if(!/^1\.\d+\.\d+$/.test(version))throw new Error('This build implements API 1 a
 const bundleName=`rancher-common-ui-${version}.umd.min.js`;
 
 await mkdir(resolve(root,'.generated'),{recursive:true});
-const factories = []; let css = await readFile(resolve(root,'src/theme.css'),'utf8');
+const factories = []; let css = await readFile(resolve(root,'src/common-ui-tokens.css'),'utf8') + await readFile(resolve(root,'src/theme.css'),'utf8');
 for (const file of (await readdir(resolve(root,'src/components'))).filter(f=>f.endsWith('.vue')).sort()) {
   const name=file.slice(0,-4),source=await readFile(resolve(root,'src/components',file),'utf8');
   const id='data-v-rcui'+createHash('sha256').update(source).digest('hex').slice(0,8);
